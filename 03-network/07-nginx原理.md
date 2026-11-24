@@ -1,166 +1,7 @@
-> Nginx 是一个高性能的开源 Web 服务器和反向代理服务器，常用于负载均衡、静态资源服务和 HTTP 缓存。
+> nginx原理
 >
-------
 
-### 常用命令
-
-```Shell
-nginx -t                   # 检查配置文件语法
-nginx -s reload            # 重载
-nginx -s stop/quit         # 停止服务
-nginx -c conf/nginx.conf   # 启动配置文件
-nginx -V                   # 查看编译参数和版本
-nginx -T                   # 测试并打印全部配置
-nginx -s reopen            # 重新打开日志文件
-
-# 启用新站点(创建软连接)
-sudo ln -s /etc/nginx/sites-available/newsite  /etc/nginx/sites-enabled/
-```
-
-### 配置文件路径
-
-```
-文件/目录 (常见路径)                   作用说明
-/etc/nginx/nginx.conf               服务器全局配置
-/etc/nginx/sites-available/         存放所有站点的配置
-/etc/nginx/sites-available/default  站点模版
-/etc/nginx/sites-enabled/           存放生效站点的软链接
-/var/www/mysite/index.html          站点根目录/首页文件
-/var/log/nginx/access.log           访问日志
-/var/log/nginx/error.log            错误日志
-```
-
-### nginx.conf（总配置文件结构）
-
-```conf
-# 全局配置
-user www-data;                         # 运行进程的用户
-worker_processes auto;                 # 工作进程数
-pid /run/nginx.pid;                    # 进程pid
-error_log /var/log/nginx/error.log;    # 错误日志
-include /path;                         # 引入其他配置文件
-
-# 事件模型
-events {
-    worker_connections 1024;           # 每个进程最大连接数
-    use epoll;                         # 事件驱动模型
-    multi_accept on;                   # 一次事件循环尽量多接受新连接
-}
-
-# 网站协议配置
-http {
-    include /etc/nginx/conf.d/*.conf;  # 引入其他站点配置文件
-    sendfile on;                       # 启用高效文件传输
-    keepalive_timeout 65;              # 长连接超时时间
-    access_log/error_log path;         # HTTP 层面的访问日志和错误日志
-    gzip on;                           # 压缩 
-    charset utf-8;                     # 字符
-
-    # 安全与基础限制
-    server_tokens off;                 # 隐藏响应头 Nginx 版本号
-    autoindex off;                     # 禁止目录列表
-    client_max_body_size 10m;          # 限制请求体大小，直接解决 413
-
-    # 日志自定义格式
-    log_format main '$remote_addr - $remote_user [$time_local] "$request" '
-                '$status $body_bytes_sent "$http_referer" '
-                '"$http_user_agent" "$http_x_forwarded_for"';
-
-    # 访问日志缓冲，减少磁盘 IO；静态资源 location 可 access_log off;
-    access_log /var/log/nginx/access.log main buffer=16k;
-
-    # 限流配置：登录、短信、搜索等接口的第一道防线
-    limit_req_zone $binary_remote_addr zone=per_ip:10m rate=5r/s;
-    limit_conn_zone $binary_remote_addr zone=conn_per_ip:10m;
-    # rate=5r/s   稳态速率，Nginx 按毫秒级精度平滑放行
-    # burst=10    允许瞬时突发的排队数
-    # nodelay     突发请求也立即处理，但受速率限制约束
-    # limit_conn  限制单 IP 并发连接数，抵御连接耗尽型攻击
-
-    # 负载均衡算法（默认轮询）
-    upstream backend_servers {
-        ip_hash/least_conn;             # 用户粘性算法/最少连接算法
-        server localhost:3001 weight=2 max_fails=3 fail_timeout=30s; # 加权算法
-        server localhost:3002 weight=3 max_fails=3 fail_timeout=30s;
-        server localhost:3003 backup;   # 备用服务器
-        keepalive 32;                   # 与后端保持的空闲长连接数
-    }
-
-    # 一个 server 块代表一个虚拟主机 (网站)
-    server {
-        listen 80 default_server;       # 监听IPv4的80端口，并设为默认服务器
-        listen [::]:80 default_server;  # 监听IPv6的80端口
-        root/alias /var/www/mysite;     # 网站根目录[拼接/不拼接路径]
-        server_name nbbro666.com;       # 网站域名
-        index index.html;               # 默认首页文件
-        error_page 404 /404.html;       # 自定义错误页面
-
-        # 安全响应头，低成本高收益
-        add_header X-Frame-Options "SAMEORIGIN" always;
-        add_header X-Content-Type-Options "nosniff" always;	
-
-        # 反向代理，请求发到后端
-        location /api/ {
-            try_files $uri $uri/ =404;  # 按顺序尝试文件/目录
-            proxy_pass http://backend_servers;
-            proxy_http_version 1.1;     # keepalive 必须用 HTTP/1.1
-            proxy_set_header Connection "";  # 清除默认 close，启用长连接
-            proxy_set_header Host $host;
-            proxy_set_header X-Real-IP $remote_addr;
-            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-
-            # 缓存配置:超时要分维度，不要全局盲目调大
-            proxy_connect_timeout 5s;   # 与后端建立 TCP 连接超时
-            proxy_send_timeout 30s;     # 向后端发送请求超时
-            proxy_read_timeout 30s;     # 等待后端响应超时，504 常见调整点
-
-            # 缓存配置：proxy_cache_path 放 http 上下文
-            # proxy_cache_path /var/cache/nginx levels=1:2 keys_zone=api_cache:10m inactive=60m;
-            # proxy_cache api_cache;
-            # proxy_cache_valid 200 302 10m;
-        }
-
-        # 登录接口限流(location优先级：  = /path     ^~ /prefix/      ~ / ~* )
-        location = /api/login { 
-            limit_req zone=per_ip burst=10 nodelay;
-            limit_req_status 429;
-            limit_conn conn_per_ip 20;
-            proxy_pass http://backend_servers;
-        }
-        
-        # 动静分离
-        location ~* \.(jpg|jpeg|png|gif|ico|svg|webp)$ {
-            expires 30d;                          # 浏览器缓存 30 天
-            add_header Cache-Control "public, immutable";
-            access_log off;                       # 不记录日志，减少 IO
-        }
-        # SPA 单页应用：刷新二级路由不 404，必须有 /index.html 回落
-        location / {
-            try_files $uri $uri/ /index.html;
-        }
-    
-    }
-    
-    server {
-    ...........
-    }
-}
-```
-
-------
-
-### 架构与原理
-
-```text
-常见问题排查
-502 Bad Gateway：后端挂了或超时，检查后端服务、proxy_pass 地址、超时配置。
-504 Gateway Timeout：后端响应超时，调大 proxy_read_timeout。
-413 Request Entity Too Large：请求体太大，调大 client_max_body_size。
-499：客户端主动断开，一般是后端处理太慢。
-403 Forbidden：权限问题，检查目录权限、index 文件、autoindex。
-404 Not Found：路径不对，检查 root 或 alias、location 匹配。
-跨域失败：检查 add_header 配置和 OPTIONS 处理。
-```
+-----
 
 #### 1. 为什么 Nginx 快
 
@@ -450,4 +291,57 @@ Nginx 是 Web 服务器 + 反代 + 缓存；HAProxy 专注 L4/L7 负载均衡；
 选型：
 静态/反向代理/缓存/网关 -> Nginx
 纯 TCP/HTTP 负载均衡、大量后端 -> HAProxy/LVS
+```
+
+#### 10、负载均衡选型
+
+```text
+# 10.1 L4 与 L7 的本质区别
+
+维度          L4（传输层）                L7（应用层）
+依据          IP + 端口                   URL / Host / Header / Cookie
+是否解析内容  不解析，只转发字节流        完整解析 HTTP
+性能          极高（几十万到百万级 QPS）  较低（几千到几万 QPS）
+功能          简单转发、按连接分配        路由、改写、灰度、鉴权、限流
+TLS           透传（不解密）              可终止，也可透传
+会话保持      按源 IP                     按 Cookie / Header
+典型产品      LVS、F5、云 SLB（四层）     nginx、HAProxy、Envoy、云 SLB（七层）
+
+
+
+# 10.2 常见方案对比
+
+方案     层   特点                                  适合场景
+LVS      4    DR/TUN 模式性能最强，配置略复杂       入口第一层，大流量
+HAProxy  4/7  功能全、健康检查强、日志详细          需要精细控制的 TCP/HTTP 代理
+nginx    7    配置简单、生态好、兼做静态服务和缓存  Web 入口、API 网关
+Envoy    7    支持 HTTP/2、gRPC、动态配置（xDS）    服务网格、云原生
+云 SLB   4/7  免运维、弹性、按量计费                公有云环境
+
+
+
+# 10.3 LVS 四种模式（概念题常考）
+
+模式        原理                                  回包路径
+NAT         改目的 IP，请求和响应都过 LVS         经过 LVS（易成瓶颈）
+DR（直连）  只改目的 MAC，后端直接把响应给客户端   不经过 LVS（性能最好，最常用）
+TUN（隧道） IP 隧道封装，可跨机房                  不经过 LVS
+FULLNAT     同时改源和目的 IP，后端可跨网段        经过 LVS
+
+
+# 10.4 后端选择算法
+
+rr              轮询，默认
+wrr             加权轮询，按机器配置分配
+least_conn      最少连接（长连接场景更好）
+ip_hash         按源 IP 哈希做会话保持（后端变动会导致大面积飘移）
+hash $request_uri    按 URL 哈希，提升缓存命中
+consistent_hash 一致性哈希（后端增减只影响少量 key）
+
+
+健康检查要点
+    · 检查路径要能反映真实依赖（/healthz 里至少要探 DB/Redis）
+    · 检查间隔与超时：interval 5s / timeout 2s / rise 2 / fall 3 是常用起点
+    · 被动检查（根据 5xx 摘除）和主动检查（定时探测）结合用
+    · 摘除要有「慢启动」，避免恢复瞬间被流量打死
 ```
