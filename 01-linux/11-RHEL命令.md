@@ -25,7 +25,7 @@
 清理缓存                    dnf clean all                       apt clean
 ```
 
-### 防火墙 (Firewall）
+### 防火墙 （Firewall）
 
 ```Shell
 操作目的                    RHEL 10 (firewalld)                  Ubuntu (ufw)
@@ -106,7 +106,7 @@
 重启网络服务                systemctl restart NetworkManager    netplan apply
 ```
 
-### 服务管理 (Service Management）
+### 服务管理 （Service Management）
 
 ```Shell
 操作目的                    RHEL 10                             Ubuntu
@@ -130,7 +130,7 @@
                            multi-user.target                   multi-user.target
 ```
 
-### 系统救援与故障排除 (Troubleshooting）
+### 系统救援与故障排除 （Troubleshooting）
 
 ```Shell
 操作目的                    RHEL 10                             Ubuntu
@@ -198,154 +198,241 @@
 救援模式                   rd.break (内核参数)                 recovery mode (GRUB菜单)
 ```
 
-# RHCSA
+### dnf 进阶（RHEL 特有）
 
 ```Shell
-===============================================================================
-1.  理解和使用基础工具 (Understand and Use Essential Tools)
-===============================================================================
-    - Shell环境与命令基础
-        - 访问shell提示符，使用正确语法发出命令
-        - 使用输入输出重定向 (>, >>, |, 2>, &> 等)
-        - 使用grep和正则表达式分析文本
-        - 使用SSH访问远程系统
-        - 在多用户目标中登录和切换用户
-    - 文件与目录管理
-        - 创建、删除、复制和移动文件与目录
-        - 创建硬链接和软链接
-        - 使用tar、gzip、bzip2进行文件归档与压缩
-    - 文本处理与文档
-        - 创建和编辑文本文件（使用vim等编辑器）
-        - 查找、读取和使用系统文档 (man, info, /usr/share/doc)
-    - 权限基础
-        - 列出、设置和更改标准 ugo/rwx 权限
+# ============ 事务历史与回滚：救火神器 ============
+dnf history                        # 列出所有事务（每次 install/remove/update 是一条）
+dnf history info 12                # 看第 12 条事务具体装了什么、删了什么
+dnf history undo 12                # 撤销第 12 条（对应包回到之前版本）
+dnf history rollback 10            # 回滚到第 10 条之后的状态（中间的改动都退掉）
+dnf history userinstalled          # 只看用户主动装的（排除依赖）
 
-===============================================================================
-2.  管理软件 (Manage Software)
-===============================================================================
-    - RPM包管理
-        - 配置对RPM仓库的访问权限
-        - 使用dnf安装和删除RPM软件包
-    - Flatpak应用管理
-        - 配置对Flatpak仓库的访问权限
-        - 安装和删除Flatpak软件包
+# ============ 仓库管理 ============
+dnf repolist                       # 已启用的源
+dnf repolist all                   # 含已禁用的
+dnf config-manager --add-repo https://example.com/epel.repo
+dnf config-manager --set-enabled epel
+dnf config-manager --set-disabled epel
+dnf --disablerepo='*' --enablerepo=epel install nginx   # 临时只用某个源
+ls /etc/yum.repos.d/               # 仓库配置文件位置
 
-===============================================================================
-3.  创建简单的Shell脚本 (Create Simple Shell Scripts)
-===============================================================================
-    - 条件执行结构 (if, test, [] 等)
-    - 循环结构 (for 等) 用于处理文件或命令行输入
-    - 处理脚本输入 ($1, $2 等)
-    - 在脚本中处理shell命令的输出
+# ============ 版本控制 ============
+dnf list available 'nginx*'                 # 可装版本
+dnf --showduplicates list nginx             # 含所有可用版本
+dnf install nginx-1.24.0-1.el9              # 装指定版本（全名）
+dnf downgrade nginx                         # 降级到上一个版本
 
-===============================================================================
-4.  运维运行中的系统 (Operate Running Systems)
-===============================================================================
-    - 系统启动与目标管理
-        - 正常启动、重启和关闭系统
-        - 手动将系统启动到不同目标（target）
-        - 中断启动流程以获取系统访问权限（救援模式）
-    - 进程管理
-        - 识别CPU/内存密集型进程并终止进程
-        - 调整进程调度优先级 (nice/renice)
-    - 性能调优
-        - 管理调优配置文件 (tuned)
-    - 日志管理
-        - 查找和解读系统日志 (journalctl)
-        - 保留系统日志
-    - 网络服务管理
-        - 启动、停止和检查网络服务状态 (systemctl)
-        - 在系统间安全地传输文件 (scp, rsync)
+# ============ 安全更新 ============
+dnf updateinfo list security                # 有哪些安全补丁
+dnf update --security                       # 只装安全补丁
+dnf updateinfo info                         # 补丁详情（含 CVE 号）
 
-===============================================================================
-5.  配置本地存储 (Configure Local Storage)
-===============================================================================
-    - 分区管理
-        - 列出、创建和删除GPT磁盘上的分区 (gdisk, parted)
-    - LVM逻辑卷管理
-        - 创建和删除物理卷 (pvcreate, pvremove)
-        - 将物理卷分配给卷组 (vgcreate, vgextend)
-        - 创建和删除逻辑卷 (lvcreate, lvremove)
-    - 挂载与持久化
-        - 配置系统在启动时根据UUID或标签挂载文件系统 (/etc/fstab)
-        - 无损地为系统添加新分区、逻辑卷和交换空间
+# ============ 模块：RHEL 8+ 的 AppStream 机制 ============
+dnf module list nginx                       # 有哪些版本流
+dnf module list nginx --enabled             # 当前启用哪个
+dnf module enable nginx:1.22                # 切到 1.22 版本流
+dnf module install nginx:1.22/server        # 装指定 profile
+dnf module reset nginx                      # 重置回默认
+# ⚠️ 切换版本流前先查依赖方，否则会把一串包一起换掉
 
-===============================================================================
-6.  创建和配置文件系统 (Create and Configure File Systems)
-===============================================================================
-    - 文件系统操作
-        - 创建、挂载、卸载和使用 VFAT, ext4, XFS 文件系统
-        - 扩展现有逻辑卷及其上的文件系统
-    - 网络文件系统 (NFS)
-        - 使用NFS挂载和卸载网络文件系统
-        - 配置autofs自动挂载
-    - 权限问题诊断
-        - 诊断和修复文件权限问题
-        - 创建和配置set-GID目录以实现协作
+# ============ 离线与缓存 ============
+dnf download --resolve nginx                # 只下载 rpm 到当前目录（含依赖）
+dnf install --downloadonly --downloaddir=/tmp/pkgs nginx
+dnf reinstall nginx                         # 重装（配置文件被改坏时用）
+dnf makecache                               # 重建元数据缓存
+dnf clean all                               # 清缓存（缓存异常时用）
 
-===============================================================================
-7.  部署、配置和维护系统 (Deploy, Configure, and Maintain Systems)
-===============================================================================
-    - 任务调度
-        - 使用 at 调度一次性任务
-        - 使用 cron 调度周期性任务
-        - 使用 systemd timer 单元调度任务
-    - 服务管理
-        - 配置服务在系统启动时自动启动 (systemctl enable)
-        - 配置系统自动启动到特定目标
-    - 系统更新与引导
-        - 从CDN、远程仓库或本地文件系统安装和更新软件包
-        - 修改系统引导加载程序 (grub2)
-    - 时间同步
-        - 配置时间服务客户端 (chrony)
-
-===============================================================================
-8.  管理基本网络 (Manage Basic Networking)
-===============================================================================
-    - IP地址配置
-        - 配置IPv4和IPv6地址 (nmcli)
-    - 名称解析
-        - 配置主机名解析 (/etc/hosts, DNS)
-    - 网络服务
-        - 配置网络服务在系统启动时自动启动
-        - 使用 firewalld 和 firewall-cmd 限制网络访问
-
-===============================================================================
-9.  管理用户和组 (Manage Users and Groups)
-===============================================================================
-    - 用户账户管理
-        - 创建、删除和修改本地用户账户 (useradd, usermod, userdel)
-        - 更改密码和调整密码老化策略 (passwd, chage)
-    - 组管理
-        - 创建、删除和修改本地组及组成员资格 (groupadd, groupmod)
-    - 权限委派
-        - 配置超级用户访问权限 (sudo)
-
-===============================================================================
-10. 管理安全 (Manage Security)
-===============================================================================
-    - 防火墙
-        - 使用firewall-cmd/firewalld配置防火墙设置
-    - SELinux
-        - 将SELinux设置为强制(enforcing)和许可(permissive)模式
-        - 列出和识别SELinux文件与进程上下文
-        - 恢复默认文件上下文 (restorecon)
-        - 管理SELinux端口标签 (semanage port)
-        - 使用布尔值设置修改系统SELinux行为 (setsebool)
-    - SSH安全
-        - 为SSH配置基于密钥的身份验证
-    - 文件权限
-        - 管理默认文件权限 (umask)
-
-===============================================================================
-11. 管理容器 (Manage Containers) [根据部分考试目标包含]
-===============================================================================
-    - 容器管理命令 (podman, skopeo)
-    - 从远程仓库查找和检索容器镜像
-    - 检查容器镜像
-    - 运行、启动、停止和列出容器
-    - 在容器内运行服务
-    - 将容器配置为systemd服务以自动启动
-    - 为容器附加持久化存储
+# ============ 组 ============
+dnf grouplist
+dnf groupinstall "Development Tools"
+dnf groupinfo "Development Tools"
 ```
 
+### rpm 查询与校验
+
+```Shell
+rpm -qa                            # 已安装的所有包
+rpm -qa | grep nginx               # 找某个包
+rpm -qi nginx                      # 包信息（版本、安装时间、来源）
+rpm -ql nginx                      # 包内所有文件
+rpm -qc nginx                      # 只列配置文件
+rpm -qd nginx                      # 只列文档
+rpm -qf /usr/sbin/nginx            # 某个文件属于哪个包
+rpm -qR nginx                      # 依赖关系
+rpm -qpil pkg.rpm                  # 看未安装的 rpm 包（p = 针对包文件）
+
+# ============ 校验：文件有没有被改过 ============
+rpm -V nginx                       # 校验某个包的所有文件
+# 无输出 = 都正常；有输出看标记位：
+#   S 大小变  M 权限变  D 设备号变  T 时间戳变
+#   U 属主变  G 属组变  C 配置文件变  . 该项正常
+# 例：S.5....T.  /etc/nginx/nginx.conf   → 大小、MD5、时间都变了（被人改过）
+
+rpm -Va                            # 校验全部包（慢，但能发现被替换的系统命令）
+# ⚠️ 入侵排查时用它：/bin/ps、/usr/bin/ls 被替换会在这里暴露
+
+# ============ 安装与卸载 ============
+rpm -ivh pkg.rpm                   # 安装
+rpm -Uvh pkg.rpm                   # 升级（没装过则安装）
+rpm -e nginx                       # 卸载
+rpm -ivh --nodeps pkg.rpm          # 忽略依赖（慎用，容易搞坏系统）
+rpm -ivh --force pkg.rpm           # 强制覆盖
+
+# ============ GPG 签名 ============
+rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release
+rpm -K pkg.rpm                     # 校验包签名
+rpm -q --qf '%{NAME} %{SIGPGP:pgpsig}\n' nginx     # 看已安装包的签名
+```
+
+### firewalld 进阶
+
+```Shell
+# ============ 核心概念：zone ============
+# 每张网卡挂一个 zone，zone 里定义「放行什么」，默认 public
+firewall-cmd --get-default-zone
+firewall-cmd --get-active-zones              # 哪张网卡在哪个 zone
+firewall-cmd --zone=internal --add-service=ssh --permanent
+firewall-cmd --change-interface=eth1 --zone=internal --permanent
+
+# ============ runtime vs permanent（最容易踩的坑）============
+# 不加 --permanent：只改运行时，reload 后丢失
+# 加 --permanent：写入配置，但不 reload 不生效
+firewall-cmd --add-port=8080/tcp                     # 立即生效，重启丢失
+firewall-cmd --add-port=8080/tcp --permanent         # 写入配置，需 reload
+firewall-cmd --reload                                # 应用 permanent 配置
+firewall-cmd --runtime-to-permanent                  # 把当前运行时规则固化
+
+# ============ 富规则：比服务/端口更细 ============
+# 只允许内网访问 3306
+firewall-cmd --permanent --add-rich-rule='
+  rule family="ipv4" source address="10.0.0.0/8"
+  port port="3306" protocol="tcp" accept'
+
+# 拒绝某个 IP 访问 SSH
+firewall-cmd --permanent --add-rich-rule='
+  rule family="ipv4" source address="1.2.3.4"
+  service name="ssh" reject'
+
+# 给 HTTP 加日志并限速（排查攻击时用）
+firewall-cmd --permanent --add-rich-rule='
+  rule family="ipv4" service name="http"
+  log prefix="HTTP-ACCESS " level="info" limit value="10/m" accept'
+
+# 按源 IP 限速（每分钟最多 20 个新连接）
+firewall-cmd --permanent --add-rich-rule='
+  rule family="ipv4" source address="10.0.0.0/8" service name="ssh"
+  limit value="20/m" accept'
+
+firewall-cmd --permanent --list-rich-rules
+
+# ============ 端口转发与 NAT ============
+firewall-cmd --permanent --add-forward-port=port=8080:proto=tcp:toport=80:toaddr=10.0.0.5
+firewall-cmd --permanent --add-masquerade            # 出网 NAT
+
+# ============ 应急 ============
+firewall-cmd --panic-on                              # 断开所有入站（远程会掉线！）
+firewall-cmd --panic-off
+firewall-cmd --complete-reload                       # 完全重载（会断开已建立连接）
+
+# ============ 看最终落到内核的规则 ============
+iptables -L -n -v                 # firewalld 最终会转成 iptables/nft 规则
+nft list ruleset                  # RHEL 9+ 底层是 nftables
+```
+
+### SELinux 排查流程
+
+```Shell
+# ============ 第 1 步：确认模式 ============
+getenforce                     # Enforcing / Permissive / Disabled
+sestatus -v                    # 详细：策略版本、加载的模块、挂载点
+
+# ============ 第 2 步：复现问题，看 AVC 拒绝日志 ============
+# 这是排查 SELinux 的核心，不看日志就是瞎猜
+ausearch -m avc -ts recent                  # 最近的拒绝
+ausearch -m avc -ts today | tail -30
+ausearch -m avc -c httpd                    # 只看某个进程
+journalctl -t audit | grep -i denied | tail -20
+
+# ============ 第 3 步：翻译成人话 ============
+audit2why -a                   # 翻成「缺布尔值 / 上下文错 / 端口没标记」
+audit2allow -a                 # 看建议放行什么（先看，别直接装）
+
+# ============ 第 4 步：三种修法，按优先级 ============
+# ① 文件上下文错了（最常见：文件挪到别处，或用 cp 而不是 mv）
+ls -Z /var/www/html/index.html          # 看当前上下文
+restorecon -Rv /var/www/html            # 恢复成默认上下文
+semanage fcontext -a -t httpd_sys_content_t "/web(/.*)?"   # 给新目录定默认标签
+restorecon -Rv /web
+
+# ② 端口没标记（改端口后服务起不来）
+semanage port -l | grep http            # 看 http 允许哪些端口
+semanage port -a -t http_port_t -p tcp 8080
+# 已存在时改用 -m：semanage port -m -t http_port_t -p tcp 8080
+
+# ③ 需要放行某项能力（布尔值）
+getsebool -a | grep httpd
+setsebool -P httpd_can_network_connect on    # -P 永久生效
+getsebool httpd_can_network_connect
+
+# ============ 第 5 步：最后手段（自定义策略）============
+ausearch -m avc -ts today | audit2allow -M mypolicy_httpd
+semodule -i mypolicy_httpd.pp
+semodule -l | grep mypolicy                  # 确认已加载
+
+# ============ 验证：先切 permissive 确认是不是 SELinux 的锅 ============
+setenforce 0
+# 复现问题 → 好了，说明就是 SELinux
+setenforce 1                       # ⚠️ 立刻切回来，别放着不管
+```
+
+```text
+SELinux 排障的四个误区
+    1. 一上来就 setenforce 0 —— 等于关掉防护，问题被掩盖，事后审计会发现
+    2. 直接 audit2allow -M 装策略 —— 放行了过多权限，比关掉还危险
+    3. 用 chcon 改上下文 —— 重启后会被 restorecon 覆盖，应该用 semanage fcontext
+    4. 只看 error_log 不看 audit.log —— AVC 拒绝只在审计日志里，
+       应用日志只会显示「Permission denied」，看不出是 SELinux 拦的
+```
+
+### nmcli 进阶
+
+```Shell
+# ============ 基础查看 ============
+nmcli general status               # 总览
+nmcli device status                # 设备状态
+nmcli connection show              # 连接配置
+nmcli connection show eth0         # 某个连接的详细配置
+
+# ============ 静态 IP ============
+nmcli con mod eth0 ipv4.method manual
+nmcli con mod eth0 ipv4.addresses 192.168.1.100/24
+nmcli con mod eth0 ipv4.gateway 192.168.1.1
+nmcli con mod eth0 ipv4.dns "8.8.8.8 114.114.114.114"
+nmcli con mod eth0 ipv4.dns-search example.com
+nmcli con up eth0
+
+# ============ 静态路由 ============
+nmcli con mod eth0 +ipv4.routes "10.20.0.0/16 192.168.1.1"
+nmcli con mod eth0 -ipv4.routes "10.20.0.0/16 192.168.1.1"    # 删除
+nmcli con up eth0
+
+# ============ bond（双网卡绑定）============
+nmcli con add type bond con-name bond0 ifname bond0 \
+      bond.options "mode=active-backup,miimon=100"
+nmcli con add type ethernet con-name bond0-p1 ifname eth1 master bond0
+nmcli con add type ethernet con-name bond0-p2 ifname eth2 master bond0
+nmcli con up bond0
+cat /proc/net/bonding/bond0        # 看当前 active slave
+
+# ============ VLAN ============
+nmcli con add type vlan con-name vlan100 dev eth0 id 100 \
+      ipv4.addresses 192.168.100.10/24 ipv4.method manual
+nmcli con up vlan100
+
+# ============ 排障 ============
+nmcli device show eth0             # 实际生效的 IP/DNS/路由
+nmcli -f IP4 con show eth0         # 只看 IPv4 配置
+nmcli connection reload            # 重读配置文件
+nmcli networking off/on            # 关/开所有网络（远程操作慎用）
+```
