@@ -1,53 +1,9 @@
-> k8s架构，生产级 Kubernetes 集群规划 → 前置 → 初始化 → HA → CNI → 证书 → 升级 → 验收
->
+> kubeadm 生产级部署：规划 → 系统前置 → containerd → 初始化 → 高可用 → CNI → 证书 → 升级 → 验收
+> 三 master + keepalived VIP 的完整搭建流程与验证清单
 
 ------
 
-# 架构
-
-```text
-        kubectl / CI / ArgoCD
-                 │ HTTPS :6443
-                 ▼
-   ┌─────────────────────────────────────────┐
-   │  CONTROL PLANE                          │
-   │  ┌───────────┐ ┌───────────┐            │
-   │  │ apiserver │ │ scheduler │            │
-   │  └───────────┘ └───────────┘            │
-   │  ┌──────────────────┐ ┌────────┐        │
-   │  │ controller-mgr   │ │  etcd  │        │
-   │  └──────────────────┘ └────────┘        │
-   └─────────────────────────────────────────┘
-                 │
-                 ▼
-   ┌─────────────────────────────────────────┐
-   │  WORKER NODE                            │
-   │  kubelet ──CRI──> containerd ──> Pod    │
-   │  kube-proxy  (iptables / ipvs rules)    │
-   └─────────────────────────────────────────┘
-   
-设计哲学：声明式 API（提交期望状态而非步骤）、控制器循环（观察 → 比较 → 收敛，永不停止）、一切皆对象（组件间只经 apiserver 通信，无带外状态）。
-
-一次 kubectl apply 的路径：apiserver 认证授权准入 → 写入 etcd → 控制器（如 Deployment）创建 ReplicaSet → 创建 Pod（未调度）→ scheduler 绑定节点 → kubelet 感知后经 CRI 拉起容器 → kube-proxy 更新规则。
-
-插件：CoreDNS（服务发现）、CNI（Pod 网络，Calico/Cilium 支持 NetworkPolicy，Flannel 不支持）、Ingress Controller、metrics-server（kubectl top 与 HPA 依赖）。
-```
-
-```
-组件                      职责                                       注意
-kube-apiserver           唯一入口，认证/授权/准入，读写 etcd            无状态，可多实例，前置 LB
-etcd                     保存集群全部状态，唯一持久化数据源              奇数节点；SSD；必须备份
-kube-scheduler           为新 Pod 选节点（Filter → Score → Bind）    多实例时 leader 选举
-kube-controller-manager  各类控制器，持续调和期望状态                   内含几十个控制器
-kubelet                  节点代理，管 Pod 生命周期、执行探针、上报状态    10250；日志 journalctl -u kubelet
-kube-proxy               把 Service 转成 iptables/ipvs 转发规则      不是代理进程，只写规则
-containerd               真正创建运行容器                            通过 CRI 被 kubelet 调用
-pod                      最小执行单位                               共享 Network Namespace，Volume
-```
-
-------
-
-# kubeadm集群
+## kubeadm集群
 
 ### 1.生产级规划
 
@@ -418,3 +374,33 @@ swapon --show; timedatectl | head -1          # swap 为空、时间同步正常
 ```
 
 除命令外还要确认这几项**没有命令能直接验证**：默认 StorageClass 能 Bound、etcd 定时备份**且做过恢复演练**、节点/容器/控制面/etcd 四层指标齐全。
+
+## 多集群方案
+
+初级岗位了解概念即可，面试被问到能说清「为什么」和「有哪几类做法」。
+
+```
+动机
+    故障隔离（一个集群炸了不影响另一个）
+    合规（数据不出境）
+    多环境（dev/staging/prod 物理隔离）
+    规模（单集群 5000 节点 / 15 万 Pod 上限）
+    多租户（团队之间强隔离）
+
+方案分层
+    切换类    多个 kubeconfig context，kubectl --context 切；最土但最常见
+    部署类    cluster-api（用 K8s 管 K8s）、kubeadm 批量脚本
+    应用分发  ArgoCD 多集群（一个 ArgoCD 管 N 个集群）、Flux
+    联邦       Karmada / KubeFed：把多个集群当一个资源池调度
+    流量层    Ingress/LB 做跨集群分流，或服务网格多集群
+```
+
+```bash
+# 最常见的方式：context 切换
+kubectl config get-contexts
+kubectl config use-context prod
+kubectl --context=prod get nodes
+kubectl --context=dev get pods -n app
+```
+
+------

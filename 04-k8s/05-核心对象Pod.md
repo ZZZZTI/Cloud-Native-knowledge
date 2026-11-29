@@ -1,5 +1,5 @@
-> pod：生命周期，多容器，重启策略，探针，资源
->
+> 核心对象 Pod：生命周期、重启策略、三种探针、多容器模式、资源与命名空间
+> Pod/Namespace 清单写法 + 三个故障剧本（镜像拉取、崩溃重启、探针误杀）
 
 ------
 
@@ -159,3 +159,95 @@ metadata:
   name: demo-namespace
 ```
 
+### 故障1:ImagePullBackOff
+
+```bash
+# 制造：把镜像改成一个不存在的 tag
+kubectl set image deploy/api api=registry.example.com/demo/api:not-exist -n demo
+```
+
+```
+现象
+    kubectl get pod 显示 ImagePullBackOff / ErrImagePull
+    READY 0/1，STATUS 一直不变
+
+排查
+    kubectl describe pod -n demo -l app=api | grep -A5 Events
+    → Failed to pull image "...not-exist": not found
+    kubectl get secret -n demo            # 私有仓库有没有 imagePullSecrets
+
+根因
+    ① 镜像名/tag 打错（最常见）
+    ② 私有仓库没配 imagePullSecrets
+    ③ 仓库地址不可达（网络/DNS/证书）
+    ④ 仓库需要认证但 Secret 里的凭证过期
+
+修复
+    kubectl set image deploy/api api=registry.example.com/demo/api:1.0.0 -n demo
+    # 补拉取凭证
+    kubectl create secret docker-registry regcred -n demo \
+      --docker-server=registry.example.com \
+      --docker-username=user --docker-password=pass
+    kubectl patch deploy api -n demo -p \
+      '{"spec":{"template":{"spec":{"imagePullSecrets":[{"name":"regcred"}]}}}}'
+```
+
+### 故障2:CrashLoopBackOff
+
+```bash
+# 制造：让容器启动后立刻退出
+kubectl patch deploy api -n demo --type=json -p \
+  '[{"op":"replace","path":"/spec/template/spec/containers/0/command","value":["sh","-c","echo boot; exit 1"]}]'
+```
+
+```
+现象
+    STATUS 在 CrashLoopBackOff 和 Running 之间反复
+    RESTARTS 持续增加，间隔按指数退避（10s → 20s → 40s ...）
+
+排查
+    kubectl logs -n demo deploy/api --previous        # 上一轮的日志（关键）
+    kubectl describe pod -n demo -l app=api | tail -20
+    → Last State: Terminated, Reason: Error, Exit Code: 1
+    退出码速查
+        1     应用自己报错退出
+        127   命令不存在（command 写错）
+        137   OOMKilled 或被 kill -9
+        143   收到 SIGTERM
+
+根因
+    配置缺失、连不上依赖、启动参数错、探针太激进被反复重启、
+    挂载路径不存在、文件权限不对
+
+修复
+    # 还原 command（用 JSON patch 删除改动的字段最省事：重新 apply 原清单）
+    kubectl apply -f 03-api.yaml
+```
+
+### 故障3:探针误杀
+
+```bash
+# 制造：把 livenessProbe 路径改成不存在的
+kubectl patch deploy api -n demo --type=json -p \
+  '[{"op":"replace","path":"/spec/template/spec/containers/0/livenessProbe/httpGet/path","value":"/not-exist"}]'
+```
+
+```
+现象
+    容器反复重启，但日志里应用一切正常
+    RESTARTS 增加，describe 里能看到 "Liveness probe failed: HTTP probe failed with statuscode: 404"
+
+排查
+    kubectl describe pod -n demo -l app=api | grep -i probe
+    kubectl get pod -n demo -l app=api -o jsonpath='{.items[0].status.containerStatuses[0].restartCount}'
+    # 确认是 liveness 还是 readiness：
+    #   liveness 失败 → 重启（本故障）
+    #   readiness 失败 → 只是从 Endpoints 摘掉，不重启
+
+根因
+    路径写错、端口写错、initialDelaySeconds 太短（应用还没起来就被判死）、
+    timeoutSeconds 太短（偶发超时）、探针依赖了外部服务
+
+修复
+    kubectl apply -f 03-api.yaml
+```
