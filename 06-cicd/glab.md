@@ -107,9 +107,4 @@ glab config set host gitlab.example.org --global  # 全局设置默认 GitLab �
 export GITLAB_TOKEN="your-token"         # 通过环境变量注入 Token，避免交互登录
 ```
 
-### Gitlab CI
-
-```Shell
-
-```
 

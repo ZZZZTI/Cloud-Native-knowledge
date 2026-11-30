@@ -32,3 +32,10 @@ Code       开发者                 代码审计、依赖扫描、SAST/DAST
 6. 安全合规，等保2.0
 
 
+
+安全与策略（左移的安全保障）
+
+安全需要嵌入到 IaC 和 CI/CD 流程中（DevSecOps）。
+
+策略即代码 (Policy as Code)：OPA/Gatekeeper 或 Kyverno，用于在 K8s 准入阶段实施策略（例如，禁止部署没有资源限制的 Pod）。Checkov 等工具则可用于扫描 IaC 代码中的安全配置错误。
+镜像与供应链安全：Trivy，用于扫描容器镜像、文件系统和 IaC 配置中的漏洞。Harbor 作为私有镜像仓库，也内置了漏洞扫描能力。

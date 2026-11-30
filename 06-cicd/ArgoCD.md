@@ -1,18 +1,17 @@
 > ArgoCD 是基于 GitOps 的 Kubernetes 持续交付工具：监听 Git 仓库中的声明式配置，把集群状态持续同步到期望状态。
 >
-> 概念，架构，部署，Application，同步策略，AppProject 与 RBAC，Sync Waves 与 Hooks，CLI，排障
 
 ------
 
 ### 概念
 
-一、推模型 vs 拉模型
+#### 推模型 vs 拉模型
 
 传统 CI/CD 是「推模型」：CI 构建镜像后拿集群 kubeconfig 直接 `kubectl apply`。问题是 CI 持有生产集群完整权限，且有人手动改集群时 CI 无感知。
 
 GitOps 是「拉模型」：Git 是唯一事实来源，集群内 Agent 持续比对 Git 与集群实际状态并自动修复。CI 只需 Git 写权限，变更走 PR 审查，审计日志天然在 Git log 里。
 
-```
+```text
 对比项    推模型              拉模型
 触发      CI 事件，推完即止    轮询 Git，持续协调
 凭据      CI 持 kubeconfig   CI 只需 Git 写权限
@@ -20,7 +19,7 @@ GitOps 是「拉模型」：Git 是唯一事实来源，集群内 Agent 持续�
 回滚      重跑流水线          git revert / argocd app rollback
 ```
 
-二、Application 与双状态
+#### Application 与双状态
 
 Application 描述「从哪个 Git 仓库的哪个路径，把资源部署到哪个集群的哪个命名空间」。
 
@@ -33,14 +32,14 @@ Application 描述「从哪个 Git 仓库的哪个路径，把资源部署到哪
 
 ### 架构
 
-```Shell
+```text
 # 组件
-argocd-server                  # API + Web UI + gRPC，对外入口（443/8080）
-argocd-repo-server             # clone Git、把 Helm/Kustomize 渲染成纯 YAML（8081）
-argocd-application-controller  # 核心协调器（StatefulSet），比对 Git 与集群并执行 sync
-argocd-redis                   # 缓存，提升比对性能
-argocd-dex-server              # 内置 SSO（OIDC/LDAP/GitHub）
-argocd-notifications-controller # 通知（Slack/邮件/webhook）
+argocd-server                    # API + Web UI + gRPC，对外入口（443/8080）
+argocd-repo-server               # clone Git、把 Helm/Kustomize 渲染成纯 YAML（8081）
+argocd-application-controller    # 核心协调器（StatefulSet），比对 Git 与集群并执行 sync
+argocd-redis                     # 缓存，提升比对性能
+argocd-dex-server                # 内置 SSO（OIDC/LDAP/GitHub）
+argocd-notifications-controller  # 通知（Slack/邮件/webhook）
 argocd-applicationset-controller # ApplicationSet 控制器
 
 # 一次同步
@@ -86,10 +85,9 @@ argocd account update-password
 
 ### Application
 
-```Shell
-# ============================================================
-# Application：最小可用清单
-# ============================================================
+#### 最小可用清单
+
+```yaml
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -121,45 +119,59 @@ spec:
       backoff: { duration: 5s, factor: 2, maxDuration: 3m }
 ```
 
-```Shell
-# 渲染方式一：Kustomize
-  source:
-    repoURL: https://github.com/org/repo.git
-    targetRevision: main
-    path: overlays/prod
-    kustomize:
-      namePrefix: prod-
-      images: [my-app=registry.example.com/my-app:v2.0.0]
+#### 渲染方式
 
-# 渲染方式二：Helm
-  source:
-    repoURL: https://github.com/org/repo.git
-    chart: nginx                         # 用 chart 字段代替 path
-    targetRevision: 1.2.3                # chart 版本
-    helm:
-      releaseName: web
-      valueFiles: [values-prod.yaml]
-      parameters: [{ name: image.tag, value: v1.2.3 }]
+```yaml
+# Kustomize
+source:
+  repoURL: https://github.com/org/repo.git
+  targetRevision: main
+  path: overlays/prod
+  kustomize:
+    namePrefix: prod-
+    images:
+      - my-app=registry.example.com/my-app:v2.0.0
+```
+
+```yaml
+# Helm
+source:
+  repoURL: https://github.com/org/repo.git
+  chart: nginx                         # 用 chart 字段代替 path
+  targetRevision: 1.2.3                # chart 版本
+  helm:
+    releaseName: web
+    valueFiles: [values-prod.yaml]
+    parameters: [{ name: image.tag, value: v1.2.3 }]
 ```
 
 ------
 
 ### 同步策略
 
-```Shell
-# 三个自动同步开关的取舍
+#### 三个自动同步开关
+
+```yaml
 prune: true        # 最危险也最有价值，先确认 Git 里资源确实该删
 selfHeal: true     # 与运维「临时热修」冲突，需约定流程
 allowEmpty: false  # 防「写错 path 导致清空整个命名空间」
+```
 
-# 其余常用 syncOptions
+#### 常用 syncOptions
+
+```text
 Validate=false                       # CRD 未就绪时跳过 schema 校验
 SkipDryRunOnMissingResource=true     # CRD 与应用同批创建时必需
 RespectIgnoreDifferences=true        # prune 时也遵守 ignoreDifferences
 PrunePropagationPolicy=foreground    # background|foreground|orphan
 FailOnSharedResource=true            # 同一资源被两个 App 管理时拒绝
+```
 
-# 忽略差异：HPA 改了 replicas，不要报 OutOfSync
+#### 忽略差异
+
+HPA 改了 replicas，不要报 OutOfSync：
+
+```yaml
 spec:
   ignoreDifferences:
     - group: apps
@@ -173,8 +185,11 @@ spec:
 
 ### AppProject 与 RBAC
 
-```Shell
-# AppProject：限定「哪些仓库 → 哪些集群/命名空间 → 哪些资源类型」，是多租户边界
+#### AppProject
+
+限定「哪些仓库 → 哪些集群/命名空间 → 哪些资源类型」，是多租户边界。
+
+```yaml
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
 metadata:
@@ -198,8 +213,9 @@ spec:
       groups: ["my-org:team-a"]
 ```
 
-```Shell
-# RBAC：argocd-rbac-cm
+#### RBAC
+
+```yaml
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -220,17 +236,26 @@ data:
 
 ### Sync Waves 与 Hooks
 
-```Shell
-# Sync Wave：数值小的先执行
-# 典型分层：CRD(-5) → Namespace(-4) → Config(-3) → DB Migration(-1)
-#          → 业务负载(0) → Ingress(1) → 验收 Job(2)
+#### Sync Wave
+
+数值小的先执行：
+
+```text
+典型分层：CRD(-5) → Namespace(-4) → Config(-3) → DB Migration(-1)
+        → 业务负载(0) → Ingress(1) → 验收 Job(2)
+```
+
+```yaml
 metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "-1"   # 默认 0，可为负
 ```
 
-```Shell
-# Hook：本质是「带注解的 Job」，失败会让整次 sync 失败
+#### Hook
+
+Hook 本质是「带注解的 Job」，失败会让整次 sync 失败。
+
+```yaml
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -248,12 +273,153 @@ spec:
           image: registry.example.com/migrate:1.0
 ```
 
-```
+```text
 Hook      用途
 PreSync   数据库迁移、备份、生成配置
 Sync      与业务资源同批（不写 hook 的资源都在此阶段）
 PostSync  冒烟测试、通知、刷新 CDN
 SyncFail  失败时的清理与告警
+```
+
+------
+
+### ApplicationSet
+
+解决「10 个微服务 × 3 个环境 = 30 个 Application，手写 30 个 yaml 不可维护」。
+
+常用生成器：
+
+```text
+list       手写一组参数
+cluster    按集群列表生成（多集群）
+git        扫描 git 目录生成（按目录结构）
+matrix     两个生成器的笛卡尔积（集群 × 应用）
+```
+
+```yaml
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: microservices
+  namespace: argocd
+spec:
+  generators:
+    - matrix:
+        generators:
+          - list:
+              elements:
+                - env: staging
+                  cluster: https://kubernetes.default.svc
+                - env: prod
+                  cluster: https://prod-cluster.example.com
+          - git:
+              repoURL: https://git.example.com/manifests.git
+              revision: main
+              directories:
+                - path: apps/*
+  template:
+    metadata:
+      name: '{{.path.basename}}-{{.env}}'
+    spec:
+      project: default
+      source:
+        repoURL: https://git.example.com/manifests.git
+        targetRevision: main
+        path: '{{.path.path}}/overlays/{{.env}}'
+      destination:
+        server: '{{.cluster}}'
+        namespace: '{{.path.basename}}-{{.env}}'
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+```
+
+------
+
+### Image Updater
+
+CI 构建完镜像推到仓库后，GitOps 仓库里的 image tag 还是旧的，这一步可以自动化。
+
+```text
+两种工作模式
+argocd    直接改 ArgoCD 的 Application（不落 git，不推荐）
+git       改 git 仓库里的 kustomize/helm values 并提交（推荐，有审计）
+```
+
+```yaml
+argocd-image-updater.argoproj.io/image-list: app=registry/app
+argocd-image-updater.argoproj.io/app.update-strategy: semver
+argocd-image-updater.argoproj.io/app.semver.constraint: ">=1.0.0 <2.0.0"
+argocd-image-updater.argoproj.io/write-back-method: git
+```
+
+```text
+⚠️ 自动更新镜像 = 自动上线
+必须配合：镜像 tag 规则严格（只认 semver）、自动化测试、回滚预案。
+生产建议：Image Updater 只更新 staging，生产仍然人工改 tag 或走审批。
+```
+
+------
+
+### 多集群管理
+
+```text
+三种方式
+1. 一个 ArgoCD 管多个集群    中心化管理，但 ArgoCD 是单点
+2. 每个集群一个 ArgoCD      隔离好，但要分别维护
+3. 层级（hub-spoke）        中心 ArgoCD 管业务集群，各自有 ArgoCD 做灾备
+
+注册集群
+argocd cluster add <kubeconfig-context>
+# 会在目标集群创建 ServiceAccount 和 RBAC
+
+⚠️ 集群规模大了之后
+ApplicationSet + 多集群 = 几百个 Application，
+ArgoCD 的 repo server 和 controller 会成为瓶颈，需要分片（sharding）。
+```
+
+------
+
+### CI 与 ArgoCD 衔接
+
+#### 推模型 vs GitOps 闭环
+
+```text
+传统模式（push 式）
+CI 构建镜像 → CI 直接 kubectl apply 到集群
+问题：CI 有集群凭证，权限过大；集群状态没人审计
+
+GitOps 模式（pull 式）
+1. CI 构建并推送镜像
+2. CI 修改 GitOps 仓库里的 image tag（或由 Image Updater 改）
+3. ArgoCD 监听 git，检测到变化后同步到集群
+4. 集群实际状态与 git 对比，有漂移就告警或自动修正
+
+好处
+· 集群凭证只在 ArgoCD 里，CI 不需要
+· git 就是唯一事实来源，谁改了什么一清二楚
+· 回滚 = revert 一个 commit
+```
+
+#### CI 更新 GitOps 仓库
+
+```yaml
+# CI 最后一步：更新 gitops 仓库的镜像 tag
+update-manifest:
+  stage: deploy
+  image: alpine/git
+  script:
+    - git clone https://git.example.com/gitops.git
+    - cd gitops
+    - |
+      sed -i "s|image: .*app.*|image: $IMAGE|" apps/app/overlays/prod/deployment.yaml
+    - git config user.email "ci@example.com"
+    - git config user.name "CI Bot"
+    - git commit -am "chore: bump app to $CI_COMMIT_SHORT_SHA"
+    - git push
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
 ```
 
 ------
@@ -293,7 +459,7 @@ argocd proj create <p> / add-source / add-destination
 
 ### 排障
 
-```Shell
+```bash
 # 1) OutOfSync 但 diff 看不到差异
 #    → controller 写入的字段（HPA 改 replicas、Service 补 clusterIP）
 #    → 用 ignoreDifferences 或 managedFieldsManagers 抑制
@@ -334,3 +500,7 @@ kubectl -n argocd annotate application <app> argocd.argoproj.io/refresh=hard --o
 5. **AppProject 是四维白名单**（仓库/集群/命名空间/资源类型），RBAC 的 `policy.default` 必须设 `role:readonly`。
 6. **wave 管顺序、hook 管时机**；hook 是带注解的 Job，失败即 sync 失败。
 7. **与 CI 的分工**：CI 构建镜像并把新 tag 写回 Git；ArgoCD 只负责把 Git 同步到集群。需要金丝雀/蓝绿接 **Argo Rollouts**。
+
+------
+
+> 备注：先分清 Sync 和 Health，再看同步策略、权限和 hooks；排障从 `argocd app get` 开始。
