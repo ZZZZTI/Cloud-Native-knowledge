@@ -324,7 +324,7 @@ kubeadm certs renew apiserver
 ### 10.升级
 
 ```bash
-# ① 前置：读 Release Notes、扫描废弃 API、备份 etcd（见「安全.md」）
+# ① 前置：读 Release Notes、扫描废弃 API、备份 etcd
 kubeadm upgrade plan
 pluto detect-api-resources
 

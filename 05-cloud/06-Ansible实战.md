@@ -47,7 +47,7 @@ ansible-console                            # 交互式 REPL
 ### playbook的执行
 
 ```Shell
-ansible-playbook playbook01.yml [--check(检查语法)] [-v] [--tags 标记]
+ansible-playbook playbook01.yml [--syntax-check] [-v] [--tags 标记]
 ansible-playbook site.yml -i inventory/prod/hosts.ini
 
 # ---- 上线前必用的四个检查（都不用改生产）----

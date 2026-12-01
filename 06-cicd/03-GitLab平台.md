@@ -1,6 +1,6 @@
 > GitLab 是构建在 Git 之上的一体化、可自托管的 DevSecOps 平台：仓库、MR、CI/CD、Registry、权限和审计都在一个平台里。
 >
-> 本文件：GitLab 平台使用与管理 + glab CLI。流水线语法见 gitlab-CI.md。
+> 本文件：GitLab 平台使用与管理 + glab CLI。
 
 ------
 
@@ -293,8 +293,6 @@ glab api projects/123                    # 直接调用任意 GitLab API 端点
 glab config set host gitlab.example.org --global  # 全局设置默认 GitLab 主机
 export GITLAB_TOKEN="your-token"         # 通过环境变量注入 Token，避免交互登录
 ```
-
-
 
 ### 十、面试速答
 
