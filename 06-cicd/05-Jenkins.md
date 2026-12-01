@@ -1,5 +1,5 @@
 > Jenkins 是一个开源的持续集成与持续交付（CI/CD）自动化服务器，通过插件和流水线（Pipeline）实现代码构建、测试和部署的自动化。
-
+>
 
 ------
 
@@ -178,6 +178,232 @@ pipeline {
 }
 ```
 
+### 声明式 vs 脚本式
+
+```text
+两种写法
+    声明式 Declarative     pipeline { agent / stages { stage { steps } } }
+    脚本式 Scripted        node { stage('x') { ... } }（纯 Groovy）
+
+维度            声明式                      脚本式
+──────────────────────────────────────────────────────────
+结构            固定骨架，必须按块写         自由，任意 Groovy
+表达力          受限，但能嵌 script {}       完全自由
+上手            简单，语法有校验             要懂 Groovy
+错误处理        post + catchError            直接 try-catch-finally
+适用            95% 的场景                   动态生成 stage、复杂循环
+```
+
+```groovy
+// 声明式：结构固定，不能随便写 for 循环生成 stage（要放 script 块里）
+pipeline {
+    agent any
+    stages {
+        stage('Build') {
+            steps {
+                script {
+                    // 这里可以写任意 Groovy
+                    ['a', 'b'].each { svc ->
+                        sh "./build.sh ${svc}"
+                    }
+                }
+            }
+        }
+    }
+}
+```
+
+```groovy
+// 脚本式：整个文件就是 Groovy，常见于老项目
+node('linux') {
+    stage('Checkout') {
+        checkout scm
+    }
+    stage('Build') {
+        try {
+            sh './build.sh'
+        } catch (e) {
+            currentBuild.result = 'FAILURE'
+            throw e
+        } finally {
+            junit '**/reports/*.xml'
+        }
+    }
+}
+```
+
+```text
+⚠️ 两个常见误区
+    1.「声明式表达力不够」
+       错的。任何时候都能用 script {} 嵌入 Groovy，只是要不要的问题。
+    2.「脚本式更灵活所以更好」
+       错的。大部分流水线不需要那个灵活度，声明式能少写一半代码。
+
+怎么选
+    新项目一律用声明式。
+    只有「必须动态生成 stage」或「大量老代码复用」时才脚本式。
+```
+
+------
+
+### 共享库（Shared Library）
+
+```text
+解决什么
+    50 个项目，每个 Jenkinsfile 都复制一遍「拉代码 → 构建 → 推镜像 → 部署」，
+    改一个地方要改 50 次。
+
+共享库把公共流水线抽出来，Jenkinsfile 只留差异部分：
+    @Library('my-shared-lib@v1.2.0') _
+    deployApp(env: 'prod', image: 'app')
+```
+
+#### 目录结构
+
+```text
+(root)
+├── vars/            全局步骤，每个 .groovy 文件名就是调用名
+│   └── buildDocker.groovy
+├── src/             Groovy 类，按包路径放
+│   └── org/example/Utils.groovy
+├── resources/       非 Groovy 文件，用 libraryResource() 读取
+│   └── templates/deploy.yaml
+└── README.md
+```
+
+```groovy
+// vars/buildDocker.groovy —— 文件名就是调用名
+def call(Map config = [:]) {
+    def image = config.image ?: error("image 必填")
+    def tag = config.tag ?: 'latest'
+
+    sh """
+        docker build -t ${image}:${tag} .
+        docker push ${image}:${tag}
+    """
+    return "${image}:${tag}"
+}
+```
+
+```groovy
+// src/org/example/Utils.groovy —— 类要 import 才能用
+package org.example
+
+class Utils implements Serializable {
+    static String shortSha(String sha) {
+        return sha?.take(7)
+    }
+}
+```
+
+```groovy
+// Jenkinsfile 里使用
+@Library('my-shared-lib@v1.2.0') _
+
+import org.example.Utils
+
+pipeline {
+    agent any
+    stages {
+        stage('Build') {
+            steps {
+                script {
+                    def img = buildDocker(image: 'registry/app', tag: Utils.shortSha(env.GIT_COMMIT))
+                    echo "built ${img}"
+                }
+            }
+        }
+    }
+}
+```
+
+```text
+⚠️ 一定要锁版本
+    @Library('lib@main') 会跟着 main 变，别人改了共享库你的流水线就挂。
+    生产用 tag：@Library('lib@v1.2.0')
+
+⚠️ 在 Jenkins 里注册共享库
+    Manage Jenkins → System → Global Pipeline Libraries
+    填名称、Git 地址、默认版本，并勾选 Allow default version to be overridden
+```
+
+------
+
+### 凭据与 withCredentials
+
+```text
+凭据类型（Manage Jenkins → Credentials）
+    Username with password    账号密码
+    Secret text               令牌 / API key
+    Secret file               证书、kubeconfig
+    SSH Username with key     SSH 私钥
+```
+
+```text
+⚠️ 三件绝对不要做的事
+    1. 把密码写进 Jenkinsfile          → 会进 git 历史
+    2. 用 echo 打印密码                → 会进构建日志，所有有读权限的人都能看到
+    3. 用 environment 直接赋值         → 不会屏蔽日志，等于第 2 条
+```
+
+```groovy
+// 正确做法：withCredentials 会屏蔽日志里的敏感值
+// 打印出来是 ****
+withCredentials([
+    usernamePassword(
+        credentialsId: 'harbor-cred',
+        usernameVariable: 'HARBOR_USER',
+        passwordVariable: 'HARBOR_PASS'
+    ),
+    string(credentialsId: 'slack-token', variable: 'SLACK_TOKEN')
+]) {
+    sh 'echo "$HARBOR_PASS" | docker login -u "$HARBOR_USER" --password-stdin registry.example.com'
+}
+```
+
+```groovy
+// SSH 私钥：会写到临时文件，用完自动删
+withCredentials([sshUserPrivateKey(
+    credentialsId: 'deploy-key',
+    keyFileVariable: 'SSH_KEY'
+)]) {
+    sh 'ssh -i "$SSH_KEY" -o StrictHostKeyChecking=no ops@host "systemctl restart app"'
+}
+
+// Secret file（证书 / kubeconfig）
+withCredentials([file(credentialsId: 'kubeconfig-prod', variable: 'KUBECONFIG')]) {
+    sh 'kubectl get pods -n prod'
+}
+```
+
+```groovy
+// 声明式里用 environment 注入（配合 credentials helper）
+pipeline {
+    agent any
+    environment {
+        // 用 credentials() 生成的变量，在日志里会自动打码
+        HARBOR_CRED = credentials('harbor-cred')   // 会生成 _USR 和 _PSW 两个变量
+    }
+    stages {
+        stage('Login') {
+            steps {
+                sh 'echo "$HARBOR_CRED_PSW" | docker login -u "$HARBOR_CRED_USR" --password-stdin registry.example.com'
+            }
+        }
+    }
+}
+```
+
+```text
+⚠️ credentials() 和 withCredentials 的区别
+    credentials()       声明式专用，注入到 environment，自动生成 _USR/_PSW
+    withCredentials()   通用，作用域是一段代码块，更精确
+
+    能用 withCredentials 就用它 —— 作用域小，不会在整个 stage 里都可见。
+```
+
+------
+
 ### Configure
 
 ```Shell
@@ -342,4 +568,253 @@ ssh jenkins restart-from-stage <Job名称> <构建号> <阶段名>  # 从某个�
 ssh jenkins mail < <邮件内容.txt>                         # 从标准输入读取内容并作为邮件发送
 ```
 
+------
+
+### 实战：从零写一条生产级 Jenkinsfile
+
+```text
+起点
+    一个 Node.js 项目，要构建、测试、推镜像、部署。
+
+终点
+    一条 6 个阶段的流水线，跑在 docker agent 上，
+    项目里的 Jenkinsfile 只有 4 行（逻辑全在共享库里）。
+```
+
+#### 第 1 步：最简 Pipeline
+
+```groovy
+pipeline {
+    agent any
+    stages {
+        stage('Checkout') {
+            steps { checkout scm }
+        }
+        stage('Build') {
+            steps { sh 'npm ci && npm run build' }
+        }
+        stage('Test') {
+            steps { sh 'npm test' }
+        }
+    }
+}
+```
+
+```text
+问题（正是后面几步要解决的）
+    · 依赖全装在 agent 上，不同项目互相污染
+    · 没有参数，只能靠改代码切换环境
+    · 失败时没有任何记录（测试报告、产物）
+    · 推镜像没地方放凭据
+```
+
+#### 第 2 步：参数化
+
+```groovy
+pipeline {
+    agent any
+    parameters {
+        choice(name: 'ENV', choices: ['test', 'prod'], description: '部署环境')
+        string(name: 'VERSION', defaultValue: '', description: '镜像 tag，留空用 commit sha')
+        booleanParam(name: 'SKIP_TEST', defaultValue: false, description: '跳过测试（仅紧急用）')
+    }
+    stages {
+        stage('Prepare') {
+            steps {
+                script {
+                    env.TAG = params.VERSION ?: env.GIT_COMMIT.take(7)
+                    echo "将构建 ${env.TAG}，目标环境 ${params.ENV}"
+                }
+            }
+        }
+    }
+}
+```
+
+```text
+⚠️ SKIP_TEST 这类开关要慎用
+    一旦有「跳过测试」的按钮，出事时大家都会点。
+    如果一定要留，在 post 里记录「本次跳过了测试」，让它可追溯。
+```
+
+#### 第 3 步：凭据与推镜像
+
+```groovy
+stage('Push') {
+    steps {
+        withCredentials([
+            usernamePassword(
+                credentialsId: 'harbor-cred',
+                usernameVariable: 'HARBOR_USER',
+                passwordVariable: 'HARBOR_PASS'
+            )
+        ]) {
+            sh '''
+                echo "$HARBOR_PASS" | docker login -u "$HARBOR_USER" --password-stdin registry.example.com
+                docker build -t registry.example.com/shop/api:$TAG .
+                docker push registry.example.com/shop/api:$TAG
+            '''
+        }
+    }
+}
+```
+
+```text
+⚠️ 三个细节
+    1. sh 脚本用单引号三连包起来
+       双引号会被 Groovy 先做变量替换，$HARBOR_PASS 可能被提前展开成空字符串。
+
+    2. withCredentials 的作用域越小越好
+       不要整个 pipeline 包起来，只包真正需要凭据的那几步。
+
+    3. 不要手动 echo 密码
+       withCredentials 会屏蔽日志里的值，但你写到文件里它管不了。
+```
+
+#### 第 4 步：归档与通知
+
+```groovy
+post {
+    always {
+        junit 'reports/*.xml'
+        archiveArtifacts artifacts: 'dist/**', fingerprint: true
+    }
+    success {
+        slackSend channel: '#ci', color: 'good',
+                  message: "成功 ${env.JOB_NAME} #${env.BUILD_NUMBER}"
+    }
+    failure {
+        slackSend channel: '#ci', color: 'danger',
+                  message: "失败 ${env.JOB_NAME} #${env.BUILD_NUMBER}\n${env.BUILD_URL}"
+    }
+}
+```
+
+```text
+⚠️ junit 一定要放在 always 里
+    放 success 里的话，测试失败时拿不到报告，
+    只能去翻几百行日志找哪条用例挂了。
+
+⚠️ archiveArtifacts 加 fingerprint: true
+    这样能追踪「这个产物是从哪次构建来的」。
+```
+
+#### 第 5 步：换成 docker agent
+
+```groovy
+pipeline {
+    agent {
+        docker {
+            image 'node:20'
+            args '-v /var/run/docker.sock:/var/run/docker.sock'
+        }
+    }
+    stages {
+        stage('Build') {
+            steps { sh 'npm ci && npm run build' }
+        }
+    }
+}
+```
+
+```text
+好处
+    · 每次构建都是干净环境，不互相污染
+    · 依赖版本锁在镜像里，不会因为 agent 升级而变
+
+⚠️ 挂 docker.sock 等于给了容器宿主机 root 权限
+    更好的做法是用 Kaniko 构建镜像，不需要 docker daemon。
+```
+
+#### 第 6 步：抽成共享库
+
+```groovy
+// vars/nodePipeline.groovy
+def call(Map config = [:]) {
+    pipeline {
+        agent { docker { image 'node:20' } }
+        parameters {
+            choice(name: 'ENV', choices: config.envs ?: ['test', 'prod'])
+        }
+        stages {
+            stage('Build') {
+                steps { sh 'npm ci && npm run build' }
+            }
+            stage('Test') {
+                steps { sh 'npm test' }
+                post {
+                    always { junit 'reports/*.xml' }
+                }
+            }
+            stage('Push') {
+                when { expression { config.push != false } }
+                steps {
+                    withCredentials([usernamePassword(
+                        credentialsId: 'harbor-cred',
+                        usernameVariable: 'U', passwordVariable: 'P'
+                    )]) {
+                        sh 'echo "$P" | docker login -u "$U" --password-stdin registry.example.com'
+                        sh "docker build -t registry.example.com/shop/api:${config.tag} . && docker push registry.example.com/shop/api:${config.tag}"
+                    }
+                }
+            }
+        }
+    }
+}
+```
+
+```groovy
+// 项目里的 Jenkinsfile 只剩 4 行
+@Library('company-ci@v1.3.0') _
+
+nodePipeline(
+    envs: ['test', 'prod'],
+    tag: env.GIT_COMMIT.take(7)
+)
+```
+
+```text
+这一版的价值
+    · 20 个项目共用一套流水线，改一处全部生效
+    · 新项目接入从「复制 80 行再改」降到「写 4 行」
+    · 强制统一：所有项目都带 junit 报告和镜像推送
+
+⚠️ 共享库必须锁版本
+    @Library('company-ci@v1.3.0')，不要用 @main。
+```
+
+#### 六个阶段的对比
+
+```text
+阶段                  Jenkinsfile 行数  解决了什么
+第 1 步 最简版        15                能跑
+第 2 步 参数化        30                能切环境
+第 3 步 凭据推镜像    55                能推镜像
+第 4 步 归档通知      70                失败能收到通知
+第 5 步 docker agent  80                环境干净
+第 6 步 共享库        4                 项目里只剩调用
+```
+
+#### 坑
+
+```text
+⚠️ sh 用双引号导致变量提前展开
+    sh "echo $HARBOR_PASS"  → Groovy 先替换，可能变成空字符串
+    sh 'echo $HARBOR_PASS'  → 交给 shell 展开，正确
+
+⚠️ 把凭据写进 Jenkinsfile
+    会进 git 历史，所有人都能看到。用 credentialsId。
+
+⚠️ 没配构建保留策略
+    Jenkins 默认保留所有构建，几个月后磁盘就满。
+    配 Discard old builds：保留最近 30 次 / 30 天。
+
+⚠️ 所有 job 都跑在 master 上
+    master 会被构建拖垮。加 agent，用 label 分流。
+
+⚠️ 共享库不锁版本
+    @Library('lib@main') 意味着别人改共享库，你下次构建就变了。
+```
+
+------
 

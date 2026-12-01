@@ -12,11 +12,11 @@
 GitOps 是「拉模型」：Git 是唯一事实来源，集群内 Agent 持续比对 Git 与集群实际状态并自动修复。CI 只需 Git 写权限，变更走 PR 审查，审计日志天然在 Git log 里。
 
 ```text
-对比项    推模型              拉模型
-触发      CI 事件，推完即止    轮询 Git，持续协调
+对比项    推模型             拉模型
+触发      CI 事件，推完即止  轮询 Git，持续协调
 凭据      CI 持 kubeconfig   CI 只需 Git 写权限
-手动改动   不可见             selfHeal 自动改回
-回滚      重跑流水线          git revert / argocd app rollback
+手动改动  不可见             selfHeal 自动改回
+回滚      重跑流水线         git revert / argocd app rollback
 ```
 
 #### Application 与双状态
@@ -160,11 +160,11 @@ allowEmpty: false  # 防「写错 path 导致清空整个命名空间」
 #### 常用 syncOptions
 
 ```text
-Validate=false                       # CRD 未就绪时跳过 schema 校验
-SkipDryRunOnMissingResource=true     # CRD 与应用同批创建时必需
-RespectIgnoreDifferences=true        # prune 时也遵守 ignoreDifferences
-PrunePropagationPolicy=foreground    # background|foreground|orphan
-FailOnSharedResource=true            # 同一资源被两个 App 管理时拒绝
+Validate=false                     # CRD 未就绪时跳过 schema 校验
+SkipDryRunOnMissingResource=true   # CRD 与应用同批创建时必需
+RespectIgnoreDifferences=true      # prune 时也遵守 ignoreDifferences
+PrunePropagationPolicy=foreground  # background|foreground|orphan
+FailOnSharedResource=true          # 同一资源被两个 App 管理时拒绝
 ```
 
 #### 忽略差异
@@ -290,10 +290,10 @@ SyncFail  失败时的清理与告警
 常用生成器：
 
 ```text
-list       手写一组参数
-cluster    按集群列表生成（多集群）
-git        扫描 git 目录生成（按目录结构）
-matrix     两个生成器的笛卡尔积（集群 × 应用）
+list     手写一组参数
+cluster  按集群列表生成（多集群）
+git      扫描 git 目录生成（按目录结构）
+matrix   两个生成器的笛卡尔积（集群 × 应用）
 ```
 
 ```yaml

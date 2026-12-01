@@ -7,36 +7,78 @@
 
 ```css
 .
-├── K8S
-│   ├── 架构
-│   │   ├── helm.md
-│   │   ├── pod.md
-│   │   ├── 存储.md
-│   │   ├── 安全.md
-│   │   ├── 网络.md
-│   │   ├── 调度.md
-│   │   ├── 集群.md
-│   │   └── 控制器.md
+├── 01-linux
+│   ├── 01-巡检与排障.md
+│   ├── 02-CPU与内存.md
+│   ├── 03-磁盘与IO.md
+│   ├── 04-服务与进程.md
+│   ├── 05-权限与安全.md
+│   ├── 06-内核与启动.md
+│   ├── 07-系统管理.md
+│   ├── 08-存储配置.md
+│   ├── 09-日志系统.md
+│   ├── 10-目录速查.md
+│   └── 11-RHEL命令.md
+├── 02-shell
+│   ├── 01-文件操作.md
+│   ├── 02-文本操作.md
+│   ├── 03-条件函数语法.md
+│   ├── 04-字符数值语法.md
+│   ├── 05-调试与规范.md
+│   ├── 06-巡检告警脚本.md
+│   └── 07-运维发布脚本.md
+├── 03-network
+│   ├── 01-网络理论基础.md
+│   ├── 02-网络配置.md
+│   ├── 03-网络排障.md
+│   ├── 04-SSH配置.md
+│   ├── 05-nginx配置.md
+│   ├── 06-nginx实战.md
+│   └── 07-nginx原理.md
+├── 04-k8s
+│   ├── 01-docker实战.md
+│   ├── 02-docker配置.md
+│   ├── 03-kubeadm部署.md
+│   ├── 04-架构与组件.md
+│   ├── 05-核心对象Pod.md
+│   ├── 06-应用控制器.md
+│   ├── 07-服务与网络.md
+│   ├── 08-存储与挂载.md
+│   ├── 09-调度与资源.md
+│   ├── 10-命令与排障.md
+│   ├── 11-安全与维护.md
+│   ├── 12-交付与扩展.md
+│   └── 13-实战应用部署.md
+├── 05-cloud
+│   ├── 01-云平台设施.md
+│   ├── 02-云服务运维.md
+│   ├── 03-云搭建实战.md
+│   ├── 04-云运维实战.md
+│   ├── 06-Ansible配置.md
+│   ├── 07-Ansible实战.md
+│   ├── 08-Terraform配置.md
+│   └── 09-Terraform实战.md
+├── 06-cicd
+│   ├── 01-git命令手册.md
+│   ├── 02-git原理与协作.md
+│   ├── 03-git实战.md
 │   ├── ArgoCD.md
-│   ├── CKA.md
-│   ├── Isito.md
-│   ├── docker.md
-│   └── 排障.md
-├── LINUX
-│   ├── SHELL
-│   │   ├── SHELL.md
+│   ├── Jenkins.md
+│   ├── glab.md
+│   ├── glabci.md
+│   ├── 发布策略.md
+│   └── 构建工具.md
+├── 07-observe
+│   ├── Observe1.md
+│   ├── Observe2.md
+│   └── SRE.md
+├── 08-safe
+│   ├── Trivy.md
+│   └── safety.md
+├── 09-python
+│   ├── else
 │   │   ├── 文件.md
-│   │   └── 文本.md
-│   ├── 本机
-│   │   ├── 内核.md
-│   │   ├── 安全.md
-│   │   ├── 目录.md
-│   │   ├── 管理.md
-│   │   ├── 网络.md
-│   │   ├── 资源.md
-│   │   └── 配置.md
-│   └── RHEL.md
-├── PYTHON
+│   │   └── 组件.md
 │   ├── 库
 │   │   ├── 1-CLI.md
 │   │   ├── 1-日志.md
@@ -55,32 +97,14 @@
 │   │   ├── error.md
 │   │   ├── import.md
 │   │   ├── logic.md
+│   │   ├── makefile
 │   │   └── string.md
-│   ├── API.md
-│   ├── HTTP.md
-│   ├── 工程.md
-│   └── 并发.md
-├── SEC
-│   ├── network
-│   │   └── network.md
-│   └── safety
-│       ├── CKS.md
-│       └── safety.md
-├── SRE
-│   ├── CICD
-│   │   ├── Ansible.md
-│   │   ├── Jenkins.md
-│   │   ├── Terraform.md
-│   │   ├── git.md
-│   │   ├── gitlab.md
-│   │   ├── gitlabai大纲.md
-│   │   └── tccli.md
-│   └── SRE
-│       ├── Observe1.md
-│       ├── Observe2.md
-│       ├── SRE.md
-│       └── cloud.md
-├── TOOL
+│   └── 进阶
+│       ├── API.md
+│       ├── HTTP.md
+│       ├── 工程.md
+│       └── 并发.md
+├── 10-database
 │   ├── Mysql
 │   │   ├── basis.md
 │   │   ├── func.md
@@ -88,10 +112,7 @@
 │   │   ├── lock.md
 │   │   ├── sql.md
 │   │   └── tools.md
-│   ├── nginx.md
-│   ├── redis.md
-│   ├── 文件.md
-│   └── 组件.md
+│   └── redis.md
 └── README.md
 ```
 
