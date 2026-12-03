@@ -8,43 +8,43 @@
 ### 软件包管理 (Package Management)
 
 ```Shell
-操作目的                    RHEL 10                             Ubuntu 
-─────────────────────────────────────────────────────────────────────────────────
-安装软件                    dnf install <package>               apt install <package>
-删除软件                    dnf remove <package>                apt remove <package>
-更新所有软件                dnf update                          apt update && apt upgrade
-更新特定软件                dnf update <package>      apt install --only-upgrade <package>
-搜索软件包                  dnf search <keyword>                apt search <keyword>
-查看软件包信息              dnf info <package>                  apt show <package>
-列出已安装包                dnf list installed                  apt list --installed
-列出可用仓库                dnf repolist                        apt-cache policy
-安装本地RPM包               rpm -ivh package.rpm                dpkg -i package.deb
-查看RPM包信息               rpm -qi package                     dpkg -s package
-列出RPM包文件               rpm -ql package                     dpkg -L package
-安装软件组                 dnf groupinstall "Server"       apt install <package> (无组概念)
-仓库配置文件                /etc/yum.repos.d/*.repo             /etc/apt/sources.list
-清理缓存                    dnf clean all                       apt clean
+操作目的        RHEL 10                    Ubuntu
+───────────────────────────────────────────────────────────────────────────────
+安装软件        dnf install <package>      apt install <package>
+删除软件        dnf remove <package>       apt remove <package>
+更新所有软件    dnf update                 apt update && apt upgrade
+更新特定软件    dnf update <package>       apt install --only-upgrade <package>
+搜索软件包      dnf search <keyword>       apt search <keyword>
+查看软件包信息  dnf info <package>         apt show <package>
+列出已安装包    dnf list installed         apt list --installed
+列出可用仓库    dnf repolist               apt-cache policy
+安装本地RPM包   rpm -ivh package.rpm       dpkg -i package.deb
+查看RPM包信息   rpm -qi package            dpkg -s package
+列出RPM包文件   rpm -ql package            dpkg -L package
+安装软件组      dnf groupinstall "Server"  apt install <package> (无组概念)
+仓库配置文件    /etc/yum.repos.d/*.repo    /etc/apt/sources.list
+清理缓存        dnf clean all              apt clean
 ```
 
 ### 防火墙 （Firewall）
 
 ```Shell
-操作目的                    RHEL 10 (firewalld)                  Ubuntu (ufw)
-─────────────────────────────────────────────────────────────────────────────────
-查看当前防火墙规则         firewall-cmd --list-all             ufw status verbose
-查看所有区域              firewall-cmd --get-zones            (无区域概念)
-查看默认区域             firewall-cmd --get-default-zone     (无区域概念)
-添加TCP端口(永久)       firewall-cmd --add-port=8080/tcp    ufw allow 8080/tcp 
-添加UDP端口(永久)       firewall-cmd --add-port=53/udp      ufw allow 53/udp  
-添加服务(永久)          firewall-cmd --add-service=http     ufw allow http      
-移除端口(永久)    firewall-cmd --remove-port=8080/tcp  ufw delete allow 8080/tcp-permanent  
-重载防火墙                  firewall-cmd --reload               ufw reload
-启用防火墙                  systemctl enable firewalld          ufw enable
-查看防火墙状态              systemctl status firewalld          ufw status
-临时添加端口(立即生效)      firewall-cmd --add-port=80/tcp      ufw allow 80/tcp
-                           (不加 --permanent)                   (默立即生效)
-防火墙配置文件              /etc/firewalld/zones/*.xml          /etc/ufw/*.rules
-运行时规则                  /run/firewalld/*.xml                (不适用)
+操作目的                RHEL 10 (firewalld)                  Ubuntu (ufw)
+────────────────────────────────────────────────────────────────────────────────────────────────
+查看当前防火墙规则      firewall-cmd --list-all              ufw status verbose
+查看所有区域            firewall-cmd --get-zones             (无区域概念)
+查看默认区域            firewall-cmd --get-default-zone      (无区域概念)
+添加TCP端口(永久)       firewall-cmd --add-port=8080/tcp     ufw allow 8080/tcp
+添加UDP端口(永久)       firewall-cmd --add-port=53/udp       ufw allow 53/udp
+添加服务(永久)          firewall-cmd --add-service=http      ufw allow http
+移除端口(永久)          firewall-cmd --remove-port=8080/tcp  ufw delete allow 8080/tcp-permanent
+重载防火墙              firewall-cmd --reload                ufw reload
+启用防火墙              systemctl enable firewalld           ufw enable
+查看防火墙状态          systemctl status firewalld           ufw status
+临时添加端口(立即生效)  firewall-cmd --add-port=80/tcp       ufw allow 80/tcp
+                        (不加 --permanent)                   (默立即生效)
+防火墙配置文件          /etc/firewalld/zones/*.xml           /etc/ufw/*.rules
+运行时规则              /run/firewalld/*.xml                 (不适用)
 ```
 
 ### SELinux vs AppArmor
@@ -110,25 +110,25 @@
 ### 服务管理 （Service Management）
 
 ```Shell
-操作目的                    RHEL 10                             Ubuntu
-─────────────────────────────────────────────────────────────────────────────────
-启动服务                    systemctl start httpd               systemctl start apache2
-停止服务                    systemctl stop httpd                systemctl stop apache2
-重启服务                    systemctl restart httpd             systemctl restart apache2
-查看服务状态                systemctl status httpd              systemctl status apache2
-设置开机自启                systemctl enable httpd              systemctl enable apache2
-禁用开机自启                systemctl disable httpd             systemctl disable apache2
-查看所有服务                systemctl list-units --type=service systemctl list-units --type=service
-查看服务日志                journalctl -u httpd                 journalctl -u apache2
-实时查看日志                journalctl -u httpd -f              journalctl -u apache2 -f
-查看启动日志                journalctl -b                       journalctl -b
-查看所有日志(时间范围)      journalctl --since "1 hour ago"    journalctl --since "1 hour ago"
-设置日志保留时间            /etc/systemd/journald.conf          /etc/systemd/journald.conf
-                           MaxRetentionSec=3day                MaxRetentionSec=3day
-查看当前运行目标            systemctl get-default               systemctl get-default
-切换运行目标                systemctl isolate multi-user.target systemctl isolate multi-user.target
-设置默认运行目标            systemctl set-default               systemctl set-default
-                           multi-user.target                   multi-user.target
+操作目的                RHEL 10                          Ubuntu
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+启动服务                systemctl start httpd            systemctl start apache2
+停止服务                systemctl stop httpd             systemctl stop apache2
+重启服务                systemctl restart httpd          systemctl restart apache2
+查看服务状态            systemctl status httpd           systemctl status apache2
+设置开机自启            systemctl enable httpd           systemctl enable apache2
+禁用开机自启            systemctl disable httpd          systemctl disable apache2
+                        查看所有服务                     systemctl list-units --type=service systemctl list-units --type=service
+查看服务日志            journalctl -u httpd              journalctl -u apache2
+实时查看日志            journalctl -u httpd -f           journalctl -u apache2 -f
+查看启动日志            journalctl -b                    journalctl -b
+查看所有日志(时间范围)  journalctl --since "1 hour ago"  journalctl --since "1 hour ago"
+设置日志保留时间        /etc/systemd/journald.conf       /etc/systemd/journald.conf
+                        MaxRetentionSec=3day             MaxRetentionSec=3day
+查看当前运行目标        systemctl get-default            systemctl get-default
+                        切换运行目标                     systemctl isolate multi-user.target systemctl isolate multi-user.target
+设置默认运行目标        systemctl set-default            systemctl set-default
+                        multi-user.target                multi-user.target
 ```
 
 ### 系统救援与故障排除 （Troubleshooting）
@@ -159,44 +159,44 @@
 ### 其他常用命令差异
 
 ```Shell
-操作目的                    RHEL 10                             Ubuntu
-─────────────────────────────────────────────────────────────────────────────────
-查看发行版信息             cat /etc/redhat-release            cat /etc/os-release
-查看内核版本               uname -r                            uname -r
-查看系统架构               arch                                arch
-文本编辑器                  vi (默认) 或 vim                   vi 或 vim
-日志文件目录               /var/log/messages                  /var/log/syslog
-                           /var/log/secure (认证日志)          /var/log/auth.log
-                           /var/log/maillog                   /var/log/mail.log
-                           /var/log/cron                      /var/log/cron.log (需配置)
-启动脚本位置               /etc/rc.d/rc.local                 /etc/rc.local
-时间同步                   chrony (默认)                       chrony 或 systemd-timesyncd
-                           /etc/chrony.conf                   /etc/chrony.conf
-切换到root                 su -                                su -
-执行单条root命令           sudo <command>                      sudo <command>
-查看命令路径               which <command>                     which <command>
-查找文件                   find / -name <file>                find / -name <file>
-搜索文件内容               grep -r "text" /path               grep -r "text" /path
-归档压缩                   tar -czf archive.tar.gz /path      tar -czf archive.tar.gz /path
-解压                       tar -xzf archive.tar.gz            tar -xzf archive.tar.gz
+操作目的          RHEL 10                        Ubuntu
+──────────────────────────────────────────────────────────────────────────────
+查看发行版信息    cat /etc/redhat-release        cat /etc/os-release
+查看内核版本      uname -r                       uname -r
+查看系统架构      arch                           arch
+文本编辑器        vi (默认) 或 vim               vi 或 vim
+日志文件目录      /var/log/messages              /var/log/syslog
+                  /var/log/secure (认证日志)     /var/log/auth.log
+                  /var/log/maillog               /var/log/mail.log
+                  /var/log/cron                  /var/log/cron.log (需配置)
+启动脚本位置      /etc/rc.d/rc.local             /etc/rc.local
+时间同步          chrony (默认)                  chrony 或 systemd-timesyncd
+                  /etc/chrony.conf               /etc/chrony.conf
+切换到root        su -                           su -
+执行单条root命令  sudo <command>                 sudo <command>
+查看命令路径      which <command>                which <command>
+查找文件          find / -name <file>            find / -name <file>
+搜索文件内容      grep -r "text" /path           grep -r "text" /path
+归档压缩          tar -czf archive.tar.gz /path  tar -czf archive.tar.gz /path
+解压              tar -xzf archive.tar.gz        tar -xzf archive.tar.gz
 
 
 
-关键差异点                  RHEL 10 特性                       Ubuntu 不同之处
-─────────────────────────────────────────────────────────────────────────────────
-默认文件系统                XFS                                 ext4
-默认防火墙                  firewalld                           ufw
-强制访问控制                SELinux                             AppArmor
-软件包格式                  RPM (.rpm)                          DEB (.deb)
-包管理器                    DNF                                 APT
-网络配置工具                nmcli (NetworkManager)              netplan
-服务管理                    systemd (通用)                      systemd (通用)
-系统日志                    journald (通用)                     journald (通用)
-默认Shell                   bash (通用)                         bash (通用)
-容器引擎                   Podman (无守护进程)                 Docker (有守护进程)
-默认仓库                   Red Hat CDN / 订阅                 Ubuntu Archive
-启动引导器                 GRUB2 (通用)                        GRUB2 (通用)
-救援模式                   rd.break (内核参数)                 recovery mode (GRUB菜单)
+关键差异点    RHEL 10 特性            Ubuntu 不同之处
+──────────────────────────────────────────────────────────────
+默认文件系统  XFS                     ext4
+默认防火墙    firewalld               ufw
+强制访问控制  SELinux                 AppArmor
+软件包格式    RPM (.rpm)              DEB (.deb)
+包管理器      DNF                     APT
+网络配置工具  nmcli (NetworkManager)  netplan
+服务管理      systemd (通用)          systemd (通用)
+系统日志      journald (通用)         journald (通用)
+默认Shell     bash (通用)             bash (通用)
+容器引擎      Podman (无守护进程)     Docker (有守护进程)
+默认仓库      Red Hat CDN / 订阅      Ubuntu Archive
+启动引导器    GRUB2 (通用)            GRUB2 (通用)
+救援模式      rd.break (内核参数)     recovery mode (GRUB菜单)
 ```
 
 ### dnf 进阶（RHEL 特有）

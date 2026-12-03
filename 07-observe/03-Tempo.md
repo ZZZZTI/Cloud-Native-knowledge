@@ -313,14 +313,14 @@ Exemplars 怎么工作
 ```
 
 ```
-方式          代表                    特点                      适合
-──────────────────────────────────────────────────────────────────────
-Pull          Prometheus              服务暴露 /metrics，采集端来拉   长期运行的服务
-Push          Pushgateway / StatsD    客户端主动推                   短生命周期任务
-Agent 上报    Zabbix Agent / 云监控    装 agent，主动上报              主机 / 网络设备
-Agentless     SNMP / IPMI / WMI       不装 agent，走标准协议          交换机 / 硬件
-SDK 埋点      应用内嵌 SDK             应用自己算好指标                业务指标
-日志解析      mtail / Fluent Bit      从日志里抽指标                  改不了代码的老系统
+方式        代表                   特点                           适合
+────────────────────────────────────────────────────────────────────────────────────
+Pull        Prometheus             服务暴露 /metrics，采集端来拉  长期运行的服务
+Push        Pushgateway / StatsD   客户端主动推                   短生命周期任务
+Agent 上报  Zabbix Agent / 云监控  装 agent，主动上报             主机 / 网络设备
+Agentless   SNMP / IPMI / WMI      不装 agent，走标准协议         交换机 / 硬件
+SDK 埋点    应用内嵌 SDK           应用自己算好指标               业务指标
+日志解析    mtail / Fluent Bit     从日志里抽指标                 改不了代码的老系统
 
 为什么 Prometheus 选 Pull
     · 采集端知道「谁该被采」，目标下线立刻能发现（up == 0）

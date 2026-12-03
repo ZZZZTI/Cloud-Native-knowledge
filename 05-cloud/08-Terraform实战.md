@@ -296,7 +296,7 @@ module "app" {
 ```text
 workspace vs 目录
     workspace   简单，但 state 容易误删、难以差异化配置
-    目录        干净，环境完全隔离，CI 好做权限控制 —— 生产推荐
+    目录         干净，环境完全隔离，CI 好做权限控制 —— 生产推荐
 ```
 
 #### 场景 3：远程 state + 锁

@@ -216,9 +216,9 @@ server {
 ```
 
 
-### 五、高可用 VIP（keepalived）
+### 高可用 VIP（keepalived）
 
-#### 5.1 VRRP 在做什么
+#### VRRP 在做什么
 
 ```text
 两台机器共享一个虚拟 IP（VIP），只有 master 持有并响应 ARP
@@ -228,7 +228,7 @@ master 定时发 VRRP 心跳，backup 收不到就认为 master 挂了，接管 
 用途：nginx/HAProxy 双机热备、MySQL 主库切换、K8s 控制面 VIP
 ```
 
-#### 5.2 安装与配置
+#### 安装与配置
 
 ```Shell
 dnf install -y keepalived

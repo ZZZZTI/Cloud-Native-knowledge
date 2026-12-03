@@ -185,13 +185,13 @@ pipeline {
     声明式 Declarative     pipeline { agent / stages { stage { steps } } }
     脚本式 Scripted        node { stage('x') { ... } }（纯 Groovy）
 
-维度            声明式                      脚本式
+维度      声明式                  脚本式
 ──────────────────────────────────────────────────────────
-结构            固定骨架，必须按块写         自由，任意 Groovy
-表达力          受限，但能嵌 script {}       完全自由
-上手            简单，语法有校验             要懂 Groovy
-错误处理        post + catchError            直接 try-catch-finally
-适用            95% 的场景                   动态生成 stage、复杂循环
+结构      固定骨架，必须按块写    自由，任意 Groovy
+表达力    受限，但能嵌 script {}  完全自由
+上手      简单，语法有校验        要懂 Groovy
+错误处理  post + catchError       直接 try-catch-finally
+适用      95% 的场景              动态生成 stage、复杂循环
 ```
 
 ```groovy
