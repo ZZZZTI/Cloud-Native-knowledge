@@ -3,23 +3,14 @@
 
 -----
 
-### SSH加固
+### SSH基础连接
 
 ```Shell
 ssh连接
-ssh (-p 2222)(-J jumpserver) (-vvv) user@hostname  'ls -la /data/'
-#    指定端口    使用跳板机    连接详细情况              执行单条命令后退出
+ssh (-p 2222)(-J jumpserver) (-vvv) (-o StrictHostKeyChecking=no) user@hostname  'ls -la /data/'
+#    指定端口    使用跳板机    连接详细情况       临时指定一个ssh配置                    执行单条命令后退出
 
-
-密钥登录配置流程
-
-# 1.客户端生成密钥对：~/.ssh/id_rsa（私钥）和id_rsa.pub（公钥）
-ssh-keygen -t rsa -b 4096
-
-# 2.把公钥传到服务器
-ssh-copy-id -i ~/.ssh/id_rsa.pub user@服务器IP -p 2222
-
-# 3.SSH安全加固（开多终端修改）
+# SSH安全加固（开多终端修改）
 修改配置文件：/etc/ssh/sshd_config
 PermitRootLogin no                    # 禁止root直接登录
 PasswordAuthentication no             # 禁用密码登录（改用密钥）
@@ -32,6 +23,15 @@ DenyUsers/Groups [user/group]         # 黑名单
   
 sshd -t                               # 改完检查语法
 systemctl restart sshd                # 改完执行
+
+#4.ssh prod-web一次执行多个参数
+# ~/.ssh/config
+Host prod-web
+    HostName 10.0.0.10
+    User deploy
+    Port 2222
+    IdentityFile ~/.ssh/id_ed25519
+    ServerAliveInterval 30
 ```
 
 ### 密钥配置
@@ -73,35 +73,39 @@ ssh -i ~/.ssh/id_ed25519 user@remote-server
 #    重载服务示例：sudo systemctl reload sshd
 ```
 
-### SSH 三种转发
+### SSH 端口转发（隧道）
 
 ```Shell
-# ---- ① 本地转发 -L：把远端能访问的服务，映射到本地 ----
+
+# ---- ① 本地转发 -L：把远端能访问的服务，映射到本地 -------------------------------
+# 本机 → SSH服务器 → 固定目标
 # 场景：本地机器访问不到内网 10.0.0.5:3306，但跳板机能访问
 ssh -L 13306:10.0.0.5:3306 user@jump-host
 #     本地 127.0.0.1:13306 → 跳板机 → 10.0.0.5:3306
 mysql -h 127.0.0.1 -P 13306 -u root -p
-
 # 常用参数
 -N          只转发，不打开 shell
 -f          后台运行
 -C          压缩（慢链路有用）
 -g          允许其他机器连本地的转发端口（默认只监听 127.0.0.1）
-
 # 组合：后台跑一个不占终端的隧道
 ssh -fN -L 13306:10.0.0.5:3306 user@jump-host
 
-# ---- ② 远程转发 -R：把本地服务暴露到远端（内网穿透）----
+
+
+# ---- ② 远程转发 -R：把本地服务暴露到远端（内网穿透）-------------------------------
+# 远端服务器 → 你的本机 → 固定目标
 # 场景：本地开发机有服务，想让公网服务器能访问
 ssh -R 8080:127.0.0.1:3000 user@public-server
 #     public-server:8080 → 隧道 → 本地 127.0.0.1:3000
 # 注意：默认只监听远端的 127.0.0.1，要对外开放需在 sshd_config 里设
 #       GatewayPorts yes
 
-# ---- ③ 动态转发 -D：建一个 SOCKS5 代理 ----
+
+# ---- ③ 动态转发 -D：建一个 SOCKS5 代理，通过SSH服务器，访问其能到达的所有目标 --------
+# 本机 → SSH服务器 → 可变目标
 ssh -D 1080 user@jump-host
 # 之后浏览器/程序配 socks5://127.0.0.1:1080，所有流量走跳板机
-
 # ---- 保活：隧道容易断，加上这些参数 ----
 ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -fN -L ...
 ```
@@ -220,5 +224,4 @@ sshd -t && systemctl reload sshd
 # 6. 新开终端验证密钥登录成功，再关闭旧会话
 ```
 
-MaxAuthTries 3 限制单次连接内的认证尝试次数，配合禁用密码，使暴力破解在 SSH 入口处基本失效。绝不要先关密码再测试密钥，这是将自己锁在服务器外的头号原因。
-
+**绝不要先关密码再测试密钥，这是将自己锁在服务器外的头号原因。**
