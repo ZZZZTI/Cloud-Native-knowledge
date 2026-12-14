@@ -73,6 +73,49 @@ ssh -i ~/.ssh/id_ed25519 user@remote-server
 #    重载服务示例：sudo systemctl reload sshd
 ```
 
+### ssh -vvv输出
+
+```bash
+1.$ ssh -vvv user@server
+OpenSSH_9.6p1, OpenSSL 3.2.1 30 Jan 2024
+debug1: Reading configuration data /etc/ssh/ssh_config
+debug1: Reading configuration data /home/user/.ssh/config
+debug2: resolving "server" port 22
+debug1: Connecting to server [192.168.1.100] port 22.
+debug1: Connection established.
+debug1: identity file /home/user/.ssh/id_ed25519 type 3
+debug1: Authenticating to 192.168.1.100:22 as 'user'
+debug1: Server host key: ssh-ed25519 SHA256:xxxxxxxxxxxxxxxxxxxxx
+debug1: Host 'server' is known and matches the ED25519 host key.
+debug1: Authentications that can continue: publickey,password
+debug1: Offering public key: /home/user/.ssh/id_ed25519 ED25519 SHA256:...
+debug1: Server accepts key: /home/user/.ssh/id_ed25519 ED25519 SHA256:...
+debug1: Authentication succeeded (publickey).
+debug1: channel 0: new [client-session]
+debug1: Entering interactive session.
+
+2. 字段解释（连接建立顺序）
+   Reading configuration data → 依次读全局配置(/etc/ssh/ssh_config)和个人配置(~/.ssh/config)
+   resolving/Connecting      → DNS 解析 + TCP 建连
+   identity file             → 尝试使用的密钥（type 3 = ED25519）
+   Server host key           → 对方主机的公钥指纹
+   known and matches         → 与 known_hosts 中的记录一致（首次连接会问 yes/no 并写入）
+   Authentications that can continue → 服务器允许的认证方式
+   Offering/Server accepts key → 密钥尝试与接受
+   Authentication succeeded  → 认证完成；Entering interactive session → 会话建立
+
+3. 关键行含义、常见异常值（按阶段对照故障）
+   - "Could not resolve hostname"        → DNS 失败
+   - "Connection refused"                → sshd 没跑/端口被 REJECT
+   - "Connection timed out"              → 防火墙 DROP（22 端口未放行）或网络不通
+   - "Connection reset by peer"          → TCP 连上即被重置：fail2ban 封了你的 IP、hosts.deny、sshd 拒绝策略
+   - "kex_exchange_identification: Connection closed by remote host" → banner 交换失败：fail2ban、sshd 没起来、端口上跑的不是 sshd
+   - "REMOTE HOST IDENTIFICATION HAS CHANGED" → 主机密钥变了：重装系统(正常)或中间人攻击(危险)，核实后从 ~/.ssh/known_hosts 删旧行再连
+   - "Permission denied (publickey)"     → 密钥对不上：公钥没进服务器 ~/.ssh/authorized_keys，或 authorized_keys 权限不对（必须 600）
+   - "Too many authentication failures"  → 客户端带的密钥太多，超过服务器 MaxAuthTries（可用 -o IdentitiesOnly=yes 指定单密钥）
+   - "no such identity: ...: No such file" → 密钥路径错；密钥文件权限必须 600，~/.ssh 目录 700
+```
+
 ### SSH 端口转发（隧道）
 
 ```Shell

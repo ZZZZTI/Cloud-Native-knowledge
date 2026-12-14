@@ -3,7 +3,105 @@
 
 -----
 
-## 场景 1：Nginx 502
+### 核心原理
+
+```bash
+nginx为什么快
+事件驱动 + 非阻塞 I/O + 多进程 + 单线程 worker + 内存池 + 零拷贝 + 阶段化。
+1. epoll 管大量连接，无需一连接一线程。
+2. 非阻塞：没数据就注册事件，不空等。
+3. master 管配置/信号，worker 独立处理，利用多核、互不影响。
+4. worker 单线程：无线程切换和锁竞争。
+5. 内存池：批量分配释放，减少碎片。
+6. sendfile 零拷贝：内核页缓存直接发网卡。
+7. 请求分阶段，模块各管一段。
+------------------------------------------------------------
+1. master-worker 多进程模型
+   master：读配置、管理 worker、处理信号（reload/stop/升级）。
+   worker：实际处理请求，单线程 + 事件驱动，同时处理大量连接。
+   worker_processes auto;  # 一般等于 CPU 核心数
+
+2. 异步非阻塞 + epoll
+   请求等待后端时不阻塞 worker，挂起后继续处理其他就绪连接；
+   后端返回后再继续处理。这是高并发能力的根本。
+------------------------------------------------------------
+正向代理 vs 反向代理
+
+正向代理：代理客户端；客户端知道目标服务器；场景：VPN、科学上网。
+反向代理：代理服务器；客户端不知道后端；场景：网站入口、负载均衡、隐藏后端。
+
+反向代理流程：
+  客户端 -> Nginx -> 后端服务器 -> Nginx -> 客户端
+```
+
+### 一次完整的请求链路
+
+```text
+┌──────────┐
+│  客户端   │
+└────┬─────┘
+     │ ① TCP 连接 80 端口
+     ▼
+┌─────────────────────────────────────────────────────────┐
+│ 操作系统内核                                              │
+│  - 三次握手建立连接                                        │
+│  - 把连接放入监听 socket 的 accept 队列                    │
+└────┬────────────────────────────────────────────────────┘
+     │ ② Worker 通过 epoll 感知到新连接，accept
+     ▼
+┌─────────────────────────────────────────────────────────┐
+│ Nginx Worker 进程                                        │
+│                                                         │
+│  ③ 解析 HTTP 请求                                        │
+│     method=GET  uri=/api/users  Host=app.mysite.com     │
+│                                                         │
+│  ④ 选 server 块                                         │
+│     listen 80 + Host=app.mysite.com                     │
+│     → 命中 server_name app.mysite.com;                   │
+│                                                         │
+│  ⑤ 选 location 块                                       │
+│     URI=/api/users                                      │
+│     → 最长前缀 /api/ → 命中 location /api/                │
+│                                                         │
+│  ⑥ 执行 location /api/ 里的 proxy_pass                   │
+│     → 建立到 127.0.0.1:3000 的连接                        │
+│     → 转发请求，附加 Host / X-Real-IP / X-Forwarded-*     │
+└────┬────────────────────────────────────────────────────┘
+     │ ⑦ 转发
+     ▼
+┌──────────────────┐
+│ 后端应用 :3000    │
+│ 处理 /api/users   │
+└────┬─────────────┘
+     │ ⑧ 返回响应 (JSON)
+     ▼
+┌─────────────────────────────────────────────────────────┐
+│ Nginx Worker                                            │
+│  ⑨ 接收后端响应                                          │
+│  ⑩ 过滤处理（gzip、header 调整等）                        │
+│  ⑪ 写 access_log                                       │
+│  ⑫ 把响应写回客户端 socket                                │
+└────┬────────────────────────────────────────────────────┘
+     │
+     ▼
+┌──────────┐
+│  客户端   │  收到 JSON 响应
+└──────────┘
+```
+
+### 常见问题排查
+
+```text
+502 Bad Gateway：后端挂了或超时，检查后端服务、proxy_pass 地址、超时配置。
+504 Gateway Timeout：后端响应超时，调大 proxy_read_timeout。
+413 Request Entity Too Large：请求体太大，调大 client_max_body_size。
+499：客户端主动断开，一般是后端处理太慢。
+403 Forbidden：权限问题，检查目录权限、index 文件、autoindex。
+404 Not Found：路径不对，检查 root 或 alias、location 匹配。
+跨域失败：检查 add_header 配置和 OPTIONS 处理。
+```
+
+## 场景 1：Nginx 502 Bad Gateway
 
 **现象**：浏览器返回 `502 Bad Gateway`，Nginx 错误日志出现 `connect() failed` 或 `upstream prematurely closed connection`。
 
@@ -38,7 +136,7 @@ nginx -t && nginx -s reload  # 检查配置并平滑重载
 
 ------
 
-## 场景 2：Nginx 504
+## 场景 2：Nginx 504 Gateway Timeout
 
 **现象**：浏览器返回 `504 Gateway Timeout`，Nginx 日志出现 `upstream timed out`。
 
@@ -247,3 +345,52 @@ nginx -t && nginx -s reload
 
 **注意**：403 是“拒绝访问”，404 是“找不到”；先区分是权限还是路径。`alias` 末尾斜杠很容易错。
 
+
+## 场景 8：平滑升级与版本回退
+
+**升级前检查**
+```bash
+nginx -V > /root/nginx-old-build.txt        # 记录旧编译参数
+cp /usr/local/nginx/sbin/nginx /usr/local/nginx/sbin/nginx.old
+OLD_PID=$(cat /usr/local/nginx/logs/nginx.pid)
+ps -ef | grep nginx                         # 确认只有一组 master/worker
+```
+
+**编译新版本**
+```bash
+./configure <与旧版本一致的编译参数>
+make
+# 不执行 make install
+cp objs/nginx /usr/local/nginx/sbin/nginx
+```
+
+**平滑升级（信号顺序不可乱）**
+```bash
+kill -USR2 $OLD_PID          # 启动新 master，新旧并存
+ps -ef | grep nginx
+kill -WINCH $OLD_PID         # 旧 worker 停止接收新请求，处理完存量后退出
+curl -I https://your-domain  # 验证新 worker 正常
+kill -QUIT $OLD_PID          # 确认无误后退出旧 master
+```
+
+**升级后验证**
+```bash
+nginx -v && nginx -t
+curl -I https://your-domain
+ps -ef | grep nginx          # 应只剩一组 master/worker
+tail -n 100 /var/log/nginx/error.log
+```
+
+**回退（前提：旧 master 未 QUIT）**
+```bash
+kill -QUIT $(cat /usr/local/nginx/logs/nginx.pid)       # 退出新 master
+kill -HUP $(cat /usr/local/nginx/logs/nginx.pid.oldbin) # 旧 master 重新拉起 worker
+cp /usr/local/nginx/sbin/nginx.old /usr/local/nginx/sbin/nginx
+ps -ef | grep nginx && nginx -v && curl -I https://your-domain
+```
+
+**若旧 master 已 QUIT**
+```bash
+cp /usr/local/nginx/sbin/nginx.old /usr/local/nginx/sbin/nginx
+systemctl restart nginx      # 或 nginx -s stop && nginx
+```

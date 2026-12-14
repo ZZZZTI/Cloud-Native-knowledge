@@ -9,21 +9,21 @@
 # 查看系统平均负载->负载高看CPU和磁盘IO
 
 uptime 
-#时间       运行时间      用户数               1分钟   5分钟   15分钟
+#时间       运行时间      用户数       负载      1分钟   5分钟   15分钟
 15:30:45   up 10 days, 1 user, load average: 2.5,    3.0,   2.8
-
-w
-# 用户     终端      来源IP      登陆时间   空闲时间   累计占用   当前占用   当前命令
-  USER     TTY      FROM        LOGIN@   IDLE     JCPU      PCPU      WHAT
-  root    pts/0  10.211.55.2    15:26    0.00s    2.75s     2.58s     sudo -i
 
 # load average < 1 为正常，负载高的几种可能
 CPU不够用（us/sy占比高） → 加CPU或优化程序
 磁盘太慢（wa占比高） → 换SSD或减少磁盘读写
 内存不够（频繁Swap） → 加内存
 
+w
+# 用户     终端      来源IP      登陆时间   空闲时间   累计占用   当前占用   当前命令
+  USER     TTY      FROM        LOGIN@   IDLE     JCPU      PCPU      WHAT
+  root    pts/0  10.211.55.2    15:26    0.00s    2.75s     2.58s     sudo -i
+
 uname -a                              # 查看系统整体信息（内核版本、架构、发行版）
-sudo lshw -short                      # 显示完整的硬件配置摘要（需要 root 权限）
+lshw -short                           # 显示完整的硬件配置摘要（需要 root 权限）
 lsmod                                 # 查看已加载的内核模块（驱动程序）
 dmesg | grep -i "hardware\|detected"  # 查看内核检测到的硬件信息（从 dmesg 中提取）
 ```
@@ -48,7 +48,7 @@ st = 被虚拟机偷走的时间（如果 > 10 说明母机超售严重）
 us高 → 应用程序密集计算（死循环、复杂运算）→ 优化代码或扩容
 sy高 → 系统调用频繁（上下文切换）→ 查看 vmstat 的 cs（context switch）列
 wa高 → 磁盘慢 → 查 iostat，不是CPU的问题
-# 后面：
+
 # 进程  用户          优先级         内存       状态  占用比           占用时间   命令名
   PID  USER      PR   NI   VIRT    RES    SHR  S   %CPU   %MEM     TIME+    COMMAND
   1234 root      20   0    1680m   123m   9.2m S   0.3    1.5      1:23.45  gnome-shell
@@ -62,7 +62,6 @@ lscpu                             # 查看 CPU 的详细信息（型号、频率
 sar -u -f /var/log/sysstat/sa10   # 查看某天的 CPU 数据
 ```
 
-
 ### 内存
 
 ```Shell
@@ -75,12 +74,26 @@ free -h
 Mem:（物理内存） 7.6G        2.1G        1.2G      123M        4.3G         5.0G
 Swap:（交换）   2.0G        0.0B        2.0G
 # available < 10% → 内存紧张   Swap 使用持续增长 → 物理内存不够
+关键行含义、常见异常值
+   - free 小但 available 大 → 内存健康（cache 用掉了而已），别误判为内存不足
+   - available 长期只有几百MB → 内存紧张，应用随时可能被 OOM 杀掉
+   - Swap used 持续增长 → 内存不足在频繁换页（性能灾难），用 top 按 RES 找占用大户
+   - Swap total 为 0 → 没配交换分区（云主机常见），内存吃紧时没有缓冲，直接 OOM
+   - buff/cache 越积越多 → 正常缓存行为；怀疑泄漏要看 available 是否持续下降
+
 
 vmstat 2 5
 # 运行/阻塞队列     内存               交换分区读写    io读写     系统中断/切换   CPU 时间分配
  procs -----------memory----------   ---swap--  -----io----   -system--   ------cpu-----
  r  b   swpd   free   buff  cache     si   so    bi    bo     in   cs     us sy id wa st
  1  0    0     6200M  100M  500M      0    0     10    20     100  200    2  1  97  0  0
+关键行含义、常见异常值
+   - r 持续 ≥ CPU核数 → CPU 饱和（配合 top 找吃CPU的进程）
+   - b 持续 > 0 → IO 等待（磁盘慢/NFS 挂死）
+   - so 持续 > 0 → 内存不足在换页，性能断崖（找内存大户）
+   - wa 持续 > 10~20% → IO 瓶颈
+   - cs 异常高 → 线程过多/锁竞争/网络中断风暴
+   - 注意：不带参数时 vmstat 输出的是开机以来平均值，参考意义弱；排障必须带"间隔 次数"
 
 
 # 查看详细的内存信息（包括 swap、缓存）
@@ -235,7 +248,7 @@ echo -500 > /proc/<PID>/oom_score_adj  # 调整 OOM 分数
 **注意**：增加 swap 只能缓解，不能根治泄漏；`available` 比 `free` 更有参考价值，buff/cache 大部分可回收。
 
 ------
-
+  
 ### 场景 4：软中断高 / 网卡中断不均
 
 **现象**：`top` 中 `%si` 很高，某个 CPU 核被占满，网络延迟增大或丢包。
@@ -268,10 +281,7 @@ echo <CPU> > /proc/irq/<IRQ>/smp_affinity_list  # 绑定中断到指定 CPU
 
 **注意**：先确认是业务流量还是攻击；多队列/RSS 需要网卡和驱动支持，改中断亲和性前先记录原值。
 
-------
-
-> 备注：命令以 Linux（GNU 工具链）为准；生产环境执行删除、重启、`kill -9`、`fsck`、改权限前，先确认影响范围。
-
+-----
 
 ## 问答
 
@@ -493,5 +503,4 @@ sync
 ```
 
 ------
-
 

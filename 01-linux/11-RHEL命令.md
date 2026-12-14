@@ -3,8 +3,6 @@
 
 ------
 
-# RHEL
-
 ### 软件包管理 (Package Management)
 
 ```Shell
