@@ -36,6 +36,7 @@ dmesg | grep -i "hardware\|detected"  # 查看内核检测到的硬件信息（�
 sar -u 2 5
 
 top / htop [-u username] [-H（线程模式）] [-p PID]
+top -bn1
 # 第一行：负载
 # 第二行：任务/进程数
 # 第三行：%Cpu(s)
