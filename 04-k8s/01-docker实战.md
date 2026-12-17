@@ -3,96 +3,252 @@
 
 ------
 
-### 容器和镜像管理命令
+### docker管理命令
 
 ```bash
-docker ps -a/l/q                     # 查看运行的容器[已停止/最近创建/只显示容器ID]
-docker stop <容器ID>                  # 停止容器
-docker start/restart <容器ID>         # 开启/重启容器
-docker kill <容器ID>                  # 强制停止容器
-docker rm <容器ID>                    # 删除容器
-docker logs [-f] <容器名或ID>          # 查看日志
-docker stats <容器ID>                  # 查看容器资源占用
-docker stop $(docker ps -q)           # 停止所有运行中的容器
-docker container prune -f             # 删除所有已停止的容器
-docker exec -it <容器名或ID> bash      # 在容器中执行命令
-docker cp [容器] [主机]/[主机] [容器]   # 复制文件到主机
+# 容器管理
+docker ps -a/l/q                     # 查看运行的容器[包括已停止/最近创建/只显示容器ID]
+docker port grafana                  # 查看容器端口映射
+docker stop grafana                  # 停止容器
+docker start/restart grafana         # 开启/重启容器
+docker kill grafana                  # 强制停止容器
+docker rm grafana                    # 删除容器
+docker logs [-f] grafana             # 查看日志[实时]
+docker stats grafana                 # 查看容器资源占用
+docker stop $(docker ps -q)          # 停止所有运行中的容器
+docker container prune -f            # 删除所有已停止的容器
+docker cp [容器/主机] [主机/容器]       # 复制文件到主机
+docker top web                       # 查看容器内进程
+docker exec -it grafana bash         # 在容器中执行命令
 
-
+# 镜像管理
 docker images               # 查看本地镜像
+docker inspect web          # 查看镜像详情[--format '{{字段}}']
+docker search nginx         # 搜索镜像
 docker pull/push <镜像名>    # 拉取/推送镜像到dockerhub
 docker rmi <镜像名>          # 删除镜像
 docker build -t <镜像名> .   # 构建镜像，. 表示当前目录
-
-
-docker run [选项] <镜像名>    # 用镜像创建并启动容器
--d   # 后台运行
---rm  # 退出自动删除
--p <主机端口>:<容器端口>
---name <容器起名>
---network host/none/container:web # 通过网络来运行
--v <主机路径>:<容器路径>
--e <变量名>=<值>
 docker system prune -a      # 清理所有停止的容器、未使用的网络和镜像
+
+
+# 用镜像创建并启动容器
+docker run -d \         # 后台运行
+  --name myapp \        # 起容器名
+  -p 8080:80 \          # 端口映射：宿主机:容器
+  -v /data/app:/app \   # 目录挂载
+  -e ENV=prod \         # 环境变量
+  --restart=always \    # 自动重启
+  --network mynet \     # 指定网络
+  --rm                  # 退出自动删除
+  --cpus="1.5"                # 最多用 1.5 个核
+  --cpu-shares=512            # 相对权重（默认 1024），只在抢 CPU 时生效
+  --cpuset-cpus="0,1"         # 只允许跑在 0、1 号核
+  --memory="512m"             # 内存硬限制，超了被 OOMKill
+  --memory-swap="1g"          # 内存 + swap 总量，必须 >= memory
+  --memory-reservation="256m" # 软限制，宿主机内存紧张时才收紧
+  --pids-limit=200            # 限制进程数，防 fork 炸弹
+  --blkio-weight=500          # 磁盘 IO 相对权重
+  --ulimit nofile=65535:65535 # 文件句柄（默认常是 1024，容易踩）
+  myapp:v1              # 镜像名
+
+# 容器运行中时调整
+docker update --cpus="2" --memory="1g" web
+docker update --restart=always web
+
+
+# 数据持久化
+docker volume create my-data                # 创建卷
+docker run -v my-data:/container/path 镜像名 # 使用卷
+docker volume ls                            # 查看所有卷
+docker volume rm my-data                    # 删除卷
+docker volume prune                         # 删除所有未使用的卷
+
+# 网络
+docker network ls                    # 查看网络
+docker network inspect my-network    # 查看网络详情
+docker network create my-network     # 创建 bridge 类型的自定义网络
+docker network rm 网络名              # 删除网络
+docker network connect my-network 容器名  # 将已运行的容器连接到网络
+docker exec app2 ping <app1:IP>      # 从 app2 访问 app1
 ```
 
-### Docker Compose
+### Docker Compose （多容器应用）
+
+
+```bash
+docker compose ps              # 查看运行状态
+docker compose up -d [--build] # 启动所有服务[代码修改后]
+docker compose start           # 启动已停止的服务
+docker compose exec web sh     # 进入某个服务的容器
+docker compose config          # 查看生成的配置
+docker compose logs [-f web]   # 查看日志
+docker compose top             # 查看资源占用
+docker compose stop            # 停止服务（保留容器）
+docker compose down [-v]       # 停止并删除所有容器、网络、[卷]
+```
+
+**基础字段**
 
 ```yaml
-docker-compose up -d [--build] # 启动所有服务[代码修改后]
-docker-compose start           # 启动已停止的服务
-docker-compose exec web sh     # 进入某个服务的容器
-docker-compose config          # 查看生成的配置
-docker-compose ps              # 查看运行状态
-docker-compose logs [-f web]   # 查看日志
-docker-compose top             # 查看资源占用
-docker-compose stop            # 停止服务（保留容器）
-docker-compose down            # 停止并删除所有容器、网络（保留卷）
-docker-compose down -v         # 停止并删除容器、网络、卷
-
 # docker-compose.yml
-version: '3.8'  # Compose 文件版本
 services:       # 定义服务
-    web:        # 容器一（网络服务）
-        image: nginx:alpine    # 镜像来源：image现成镜像/build从Dockerfile构建
-        ports:
-            - "8080:80"        # "宿主机:容器"
-       #depends_on:            # 依赖关系
-        volumes:
-            - ./html:/usr/share/nginx/html
-        networks:
-            - my-network
-    db:         # 容器二（数据库）
-        image: mysql:8.0
-        environment:           # 环境变量
-            MYSQL_ROOT_PASSWORD: 123456
-        #healthcheck:          # 健康检查
-            test:.../interval: 10s/timeout: 3/sretries: 5/start_period: 30s
-        volumes:
-            - db-data:/var/lib/mysql
-        networks:
-            - my-network
+  web:
+    ...
+  db:
+    ...
 networks:       # 定义自定义网络
   my-network:     
 volumes:        # 定义命名卷
   db-data:            
+configs:        # 可选，配置片段（Swarm 场景常用）
+  ...
+secrets:        # 可选，敏感信息（Swarm 场景常用）
+  ...
 ```
 
-### Dockerfile （创建镜像）
+```yaml
+services:
+  app:
+    image: nginx:1.25            # 现成镜像（和build二选一）
+    build: .                     # 源码构建（dockerfile、context、args等字字段）
+    container_name: mynginx      # 指定固定容器名
+    restart: unless-stopped      # 重启策略：除非手动停止，否则总是重启（生产最常用）
+             always                      # 总是重启
+             on-failure                  # 仅非零退出时重启
+             "no"                 # 不重启（默认）
+    port:                        # 端口映射
+      - "8080:80"                 # 宿主机端口:容器端口
+      - "127.0.0.1:8080:80"       # 限定宿主机 IP
+      - "8080:80/udp"             # 指定协议
+      - "8000-8010:8000-8010"     # 端口范围
+    volumes:                     # 绑定挂载
+      - ./html:/usr/share/nginx/html     # 绑定挂载：宿主目录:容器目录
+      - db-data:/var/lib/postgresql/data # 命名卷：卷名:容器目录
+      - /tmp:/tmp:ro                     # 只读挂载
+    env_file:                    # 环境变量
+      - .env.db
+    environment:
+      POSTGRES_USER: app
+    depends_on:                  # 启动顺序依赖
+      app2:                              # 等app2的服务已启动/healthcheck通过才启动
+        condition: service_started/service_healthy
+    healthcheck:                 # 健康检查
+      test: ["CMD-SHELL", "pg_isready -U app -d appdb"]   # 检查命令
+      interval: 5s                       # 检查间隔，默认 30s
+      timeout: 3s                        # 单次检查超时，默认 30s
+      retries: 10                        # 连续失败多少次判定为不健康，默认 3
+      start_period: 10s                  # 容器启动后的宽限期，期间失败不计入
+    networks:                    # 服务加入网络
+    command:                     # 覆盖启动命令
+    deploy:                      # 资源限制
+      ...
+```
+
+**典型示例：Web + MYSQL + Redis**
+
+```yaml
+services:
+  web:
+    image: nginx:1.25-alpine
+    container_name: my-web
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    environment:
+      - TZ=Asia/Shanghai
+      - APP_ENV=production
+    env_file:
+      - .env.prod
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - web_data:/var/www/html
+      - /var/log/nginx:/var/log/nginx
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - app_net
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+        reservations:
+          memory: 256M
+
+  db:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: appdb
+      MYSQL_USER: app
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+    volumes:
+      - db_data:/var/lib/mysql
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - app_net
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    networks:
+      - app_net
+```
+
+### Dockerfile （构建镜像）
+
+```bash
+docker build -t myapp:v1 .                                    # 构建并打标签
+docker build -f Dockerfile.prod -t myapp:prod .               # 指定 Dockerfile
+docker build --build-arg NODE_VERSION=18 -t myapp:v1 .        # 传构建参数
+docker build --no-cache -t myapp:v1 .                         # 不使用缓存
+docker build --target builder -t myapp:builder .              # 指定目标阶段（多阶段构建只构建到某阶段）
+docker history myapp:v1                                       # 查看镜像层历史，排查体积来源
+docker run --rm myapp:v1 --help                               # 运行并覆盖 CMD
+```
+
+**基础语法**
 
 ```dockerfile
-vim Dockerfile
+#vim Dockerfile
 
-FROM python:3.11-slim                 # 使用源镜像来创建镜像
+FROM python:3.11-slim [AS basic]      # 使用具体版本的源镜像（scratch：空镜像）（AS：命名）
 LABEL maintainer="you@example.com"    # 维护者信息
-ENV APP_HOME=/app                     # 设置环境变量
 WORKDIR /app                          # 设置工作目录
 COPY app.py .                         # 把当前目录下的 app.py 复制到镜像的 /app 下
+RUN apt-get update && apt-get install -y curl   # 构建时执行命令
+ENV APP_HOME=/app                     # 设置环境变量
 EXPOSE 3000                           # 声明监听端口
 CMD ["python", "app.py"]              # 容器启动时运行
+
+#.dockerignore（放在构建上下文根目录）
 ```
 
-**完整实战：Python 服务（多阶段 + 非 root + HEALTHCHECK）**
+**完整实战：Python 服务（多阶段构建 + 非 root + HEALTHCHECK）**
 
 ```dockerfile
 # ============================================================
@@ -146,137 +302,39 @@ ENTRYPOINT ["python", "-u"]
 CMD ["app.py"]
 ```
 
-**多阶段能省多少**
-
-```bash
-# 单阶段：带 gcc、libpq-dev、pip 缓存 → 约 900 MB
-# 多阶段：只有运行依赖 → 约 180 MB
-docker images | grep myapp
-```
-
-**ENTRYPOINT 与 CMD 的组合行为**
-
-```bash
-# ENTRYPOINT ["python"] + CMD ["app.py"]
-docker run img              # → python app.py
-docker run img other.py     # → python other.py（CMD 被替换）
-
-# 只有 ENTRYPOINT ["python","app.py"]（无 CMD）
-docker run img --debug      # → python app.py --debug（参数追加）
-
-# 只有 CMD ["python","app.py"]
-docker run img bash         # → bash（整体被覆盖）
-
-# 结论：ENTRYPOINT 定「是什么」，CMD 定「默认参数」
-```
-
-**.dockerignore（放在构建上下文根目录）**
-
-```text
-.git
-.gitignore
-.venv/
-__pycache__/
-*.pyc
-node_modules/
-tests/
-docs/
-*.md
-.env
-Dockerfile
-.dockerignore
-```
-
-> 不写它，`docker build .` 会把 `.git`、`node_modules` 全发给 daemon，构建上下文可能几百 MB。
-
-**构建缓存的规则**
-
-```bash
-# 1. 每条指令一层，某层变了，它之后的所有层全部失效
-# 2. COPY/ADD 会给文件算校验和，文件内容变了这一层就失效
-# 3. 所以顺序是：少变的放前面
-
-# ❌ 错误顺序：改一行代码，重新装一遍依赖
-COPY . .
-RUN pip install -r requirements.txt
-
-# ✅ 正确顺序
-COPY requirements.txt .
-RUN pip install -r requirements.txt
-COPY . .
-```
-
-```bash
-docker build -t myapp:v1 .
-docker build -t myapp:v1 --no-cache .              # 不用缓存（排查缓存问题）
-docker build -t myapp:v1 --build-arg VERSION=1.2 . # 传 ARG
-docker build -t myapp:v1 -f Dockerfile.prod .      # 指定 Dockerfile
-```
-
-**Dockerfile 常见错误**
-
-```
-错误写法                          后果
-COPY . . 放最前面                 改一行代码就重装全部依赖
-FROM python:latest                不可复现，今天能跑明天就挂
-忘了 .dockerignore                 镜像里塞进 .git / node_modules
-CMD python app.py（shell 形式）     进程不是 PID 1，收不到 SIGTERM，stop 要等 10 秒
-直接用 root                        逃逸风险；容器内 root 与宿主机 root 共享内核
-RUN apt-get update 单独一层        下一条 RUN 用到的是旧索引
-```
-
 ------
 
-### 资源限制与运行时控制
+### Docker Daemon 配置
+
+**daemon.json** 管 daemon 默认行为（日志驱动/轮转、live-restore）；
+**--restart / compose restart** 管单个容器重启策略，daemon.json **没有**全局默认 restart 字段。
 
 ```bash
-# 资源限制参数（加在 docker run 后面，与原有选项同级）
---cpus="1.5"                       # 最多用 1.5 个核
---cpu-shares=512                   # 相对权重（默认 1024），只在抢 CPU 时生效
---cpuset-cpus="0,1"                # 只允许跑在 0、1 号核
---memory="512m"                    # 内存硬限制，超了被 OOMKill
---memory-swap="1g"                 # 内存 + swap 总量，必须 >= memory
---memory-reservation="256m"        # 软限制，宿主机内存紧张时才收紧
---pids-limit=200                   # 限制进程数，防 fork 炸弹
---blkio-weight=500                 # 磁盘 IO 相对权重
---ulimit nofile=65535:65535        # 文件句柄（默认常是 1024，容易踩）
-
-# 组合用法（可直接复制执行）
-docker run -d --name web \
-  --cpus="1.5" --memory="512m" --memory-swap="1g" \
-  --pids-limit=200 --ulimit nofile=65535:65535 \
-  nginx:1.27
+cat /etc/docker/daemon.json                  # 查看配置
+docker info --format '{{.LoggingDriver}}'    # 查看当前日志驱动
+sudo systemctl restart docker                # 改完重启生效
+journalctl -u docker --no-pager -n 50        # daemon 起不来先看日志
 ```
 
-```bash
-# 运行中调整（不能把 memory 调到低于当前用量）
-docker update --cpus="2" --memory="1g" web
-docker update --restart=always web
+**最小推荐配置**
 
-# 查看实际用量
-docker stats --no-stream web
-docker stats --format 'table {{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}\t{{.MemPerc}}'
+```json
+# /etc/docker/daemon.json
+{
+  "log-driver": "json-file",
+  "log-opts": {
+    "max-size": "20m",
+    "max-file": "3",
+    "compress": "true"
+  },
+  "live-restore": true
+}
+
+# json-file 默认不限大小，话痨容器能把 /var/lib/docker 写满
+# max-size + max-file → 单容器日志上限，compress 再压一层
+# live-restore → daemon 重启/升级不杀运行中的容器
+# 注意：live-restore 不是“容器崩溃自动重启”，别和 restart 策略混了
 ```
-
-**判断是否被 OOMKill**
-
-```bash
-docker inspect web --format '{{.State.OOMKilled}} {{.State.ExitCode}}'   # true 137
-docker inspect web --format '{{.HostConfig.Memory}}'                     # 看限制值
-docker exec web cat /sys/fs/cgroup/memory.max                            # cgroup v2
-dmesg -T | grep -i "killed process"                                      # 宿主机侧证据
-```
-
-**注意**
-
-```
-· --memory 设得比宿主机物理内存还大：容器本身不报错，宿主机先被拖垮
-· 只设 --memory 不设 --memory-swap：swap 默认 = memory，即总可用 2×memory
-· 容器内 free 看到的是宿主机内存，不是 limit —— 要看 /sys/fs/cgroup/
-· --cpu-shares 只在争抢时体现，想硬限用 --cpus 或 --cpuset-cpus
-```
-
-------
 
 ### 容器排障实战
 
@@ -322,10 +380,10 @@ docker logs web | tail -20                       # ⑤ 应用是否报监听失�
 
 ```
 常见根因
-    应用只监听 127.0.0.1       → 容器内必须监听 0.0.0.0
+    应用只监听 127.0.0.1        → 容器内必须监听 0.0.0.0
     -p 8080:80 写反了          → 是 宿主:容器
-    应用是 UDP                  → 要写 -p 8080:8080/udp
-    防火墙/安全组                → firewalld、云安全组
+    应用是 UDP                 → 要写 -p 8080:8080/udp
+    防火墙/安全组               → firewalld、云安全组
     容器在自定义网络里           → 用 docker network inspect 看网关
 ```
 
@@ -361,8 +419,10 @@ docker container prune -f
 docker image prune -f
 docker builder prune -f
 docker volume prune -f            # ⚠️ 确认没有数据卷再执行
+
+#根治
+daemon.json 里设 log-opts max-size，并给业务日志配 logrotate。
 ```
-> 根治：daemon.json 里设 `log-opts max-size`，并给业务日志配 logrotate。
 
 #### 剧本 5：容器时间 / 时区不对
 
@@ -393,7 +453,7 @@ docker inspect web --format '{{.State.OOMKilled}} {{.State.ExitCode}}'
 docker stats --no-stream web
 docker exec web cat /sys/fs/cgroup/memory.max      # 限制值
 docker exec web cat /sys/fs/cgroup/memory.current  # 当前用量
-dmesg -T | grep -i "killed process"                # 宿主机内核日志
+dmesg -T | grep -i "killed process"         # 宿主机内核日志
 ```
 
 ```bash
@@ -404,4 +464,48 @@ docker update --memory="1g" --memory-swap="2g" web   # 先调大限制止血
 #   Python/Go → 查内存泄漏，加 pprof/py-spy
 #   缓存型 → 设上限，别无限增长
 ```
+
+下面这段可以直接粘到原 md 的「Dockerfile」之后、「容器排障实战」之前，风格保持你原来的命令+注释+剧本式。
+
+---
+
+#### 剧本 7：日志把 /var/lib/docker 写满
+
+```bash
+df -h /var/lib/docker
+docker system df -v
+du -sh /var/lib/docker/containers/*/*-json.log | sort -rh | head
+docker inspect web --format '{{.HostConfig.LogConfig.Type}} {{.HostConfig.LogConfig.Config}}'
+```
+
+```bash
+# 临时止血：清空单个正在写的日志文件，不要 rm
+truncate -s 0 /var/lib/docker/containers/<容器ID>/*-json.log
+
+# 根治：
+# 1. daemon.json 配 log-opts，作为新容器默认值
+# 2. 存量容器重建，或 compose 里给每个服务配 logging
+# 3. 业务日志再配 logrotate，不要只依赖 Docker
+```
+
+#### 剧本 8：重启策略没生效 / 容器反复重启
+
+```bash
+docker inspect web --format '{{.HostConfig.RestartPolicy.Name}} {{.RestartCount}} {{.State.OOMKilled}} {{.State.ExitCode}}'
+docker logs --tail 100 web
+docker events --filter container=web --since 10m
+docker ps -a --format '{{.Names}}\t{{.Status}}'
+```
+
+```
+常见根因
+    没写 --restart / compose restart → 默认就是 no，daemon.json 不会帮你兜底
+    用了 --rm 又配 restart       → 选项冲突，容器退出即删，谈不上重启
+    on-failure 但退出码是 0       → 正常退出不触发重启
+    手动 docker stop 后           → unless-stopped 本来就不会再拉起
+    137 + OOMKilled              → 内存超 limit 被 kill，先调 memory 或修应用
+    daemon 重启后容器全没         → 先看 live-restore 是否开启，再看 restart 策略
+```
+
+
 
