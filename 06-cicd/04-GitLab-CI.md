@@ -4,6 +4,193 @@
 
 ------
 
+
+```bash
+第四部分简要展开：CI/CD 运维基础
+
+核心目标：
+让 Runner 能正常接活；
+流水线卡住时知道去哪里看；
+敏感信息不写死在 .gitlab-ci.yml 里。
+
+一、核心组件与层级关系
+
+.gitlab-ci.yml
+  流水线定义文件，放在项目根目录。
+  定义 stages、jobs、variables、tags、script 等。
+
+Pipeline
+  一次流水线运行实例。
+  由 .gitlab-ci.yml 触发，包含多个 Stage。
+
+Stage
+  阶段，例如 build、test、deploy。
+  同一 Stage 内的 Job 默认并行，Stage 之间按顺序执行。
+
+Job
+  最小执行单元，由 Runner 实际执行。
+  每个 Job 对应一段 script。
+
+Runner
+  作业执行器，负责领取并执行 Job。
+  没有可用 Runner，Pipeline 会一直 pending。
+
+运维关注：
+- 页面能打开不代表 CI 正常
+- Pipeline pending 优先查 Runner 是否在线、标签是否匹配
+- Job 失败优先看 Job 日志，不要只看流水线状态
+
+二、Runner 执行器选择
+
+shell 执行器
+  特点：
+  - 直接在 Runner 主机上执行命令
+  - 配置简单，依赖主机环境
+  - 隔离性差，容易污染主机
+
+  适用：
+  - 简单脚本
+  - 内部测试环境
+  - 对隔离要求不高的场景
+
+docker 执行器
+  特点：
+  - 每个 Job 在容器中执行
+  - 环境隔离好，一致性高
+  - 需要 Runner 主机有 Docker 环境
+
+  适用：
+  - 需要稳定构建环境
+  - 多项目共用 Runner
+  - 希望减少主机环境污染
+
+运维关注：
+- shell 执行器要控制 Runner 主机权限
+- docker 执行器要关注镜像拉取、磁盘占用和 Docker 服务状态
+
+三、Runner 注册流程
+
+1. 获取注册信息
+   项目 Settings -> CI/CD -> Runners
+   获取：
+   - GitLab URL
+   - Registration Token
+
+2. 在 Runner 主机执行注册
+   gitlab-runner register
+
+   按提示填写：
+   - GitLab URL
+   - Registration Token
+   - Runner 描述
+   - Runner 标签 tags
+   - 执行器类型 shell 或 docker
+
+3. 注册后确认
+   gitlab-runner status
+   gitlab-runner list
+   在项目 Runners 页面确认 Runner 在线且为绿色可用
+
+运维关注：
+- Token 不要泄露
+- 标签要和 .gitlab-ci.yml 中的 tags 对应
+- 注册后确认 Runner 状态，不要只看注册命令成功
+
+四、Runner 日常管理
+
+查看状态：
+  gitlab-runner status
+
+启停服务：
+  gitlab-runner start
+  gitlab-runner stop
+  gitlab-runner restart
+
+查看 Runner 列表：
+  gitlab-runner list
+
+查看日志：
+  journalctl -u gitlab-runner -f
+  或查看 Runner 日志文件，具体路径以安装方式为准
+
+运维关注：
+- Runner 服务是否运行
+- Runner 是否在线
+- Runner 标签是否匹配 Job
+- Runner 主机磁盘、内存、Docker 是否正常
+
+五、标签 Tags 的作用
+
+作用：
+  通过标签把特定 Job 路由到具备相应能力的 Runner。
+
+示例：
+  .gitlab-ci.yml 中 Job 写：
+  tags:
+    - docker
+    - build
+
+  则只有带 docker 和 build 标签的 Runner 能接这个 Job。
+
+运维关注：
+- Job 的 tags 必须和 Runner 标签匹配
+- 无标签 Job 需要允许 Run untagged 的 Runner 承接
+- Pipeline pending 时，先查标签匹配
+
+六、CI/CD Variables
+
+作用：
+  把敏感信息注入流水线，避免写死在 .gitlab-ci.yml。
+
+常见变量：
+  SSH 私钥
+  Registry 密码
+  Registry 地址
+  服务器 IP
+  部署 Token
+
+配置位置：
+  项目 Settings -> CI/CD -> Variables
+  或组级、实例级 Variables
+
+运维关注：
+- 敏感信息不要提交到仓库
+- 变量注意 Protected 和 Masked 设置
+- 变量丢失或无法解密时，Job 可能卡住或认证失败
+- gitlab-secrets.json 丢失会影响 Variables 解密
+
+七、Runner 不接 Job 的排查顺序
+
+1. 看 Pipeline 状态
+   是否 pending
+
+2. 看项目 Runners 页面
+   Runner 是否在线
+   是否有可用 Runner
+   标签是否匹配
+   Run untagged 是否开启
+
+3. 看 Runner 主机
+   gitlab-runner status
+   gitlab-runner list
+   journalctl -u gitlab-runner -f
+
+4. 看 Job 日志
+   是否有拉取代码失败、认证失败、镜像拉取失败
+
+5. 看 .gitlab-ci.yml
+   tags 是否写错
+   script 是否明显异常
+
+一句话总结：
+CI/CD 运维基础就是：
+懂 Pipeline/Stage/Job 层级，
+会选 shell 或 docker 执行器，
+会注册和管理 Runner，
+会看标签和 Variables，
+Runner 不接活时按“在线状态 -> 标签 -> 服务 -> 日志”排查。
+```
+
 ### 一、Pipeline / Stage / Job
 
 ```text

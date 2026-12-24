@@ -2,6 +2,8 @@
 
 -----
 
+## 基础
+
 ### 配置文件和架构
 
 ```bash
@@ -25,13 +27,13 @@ project/
 
 ┌─────────────────────────────────────────────┐
 │              Terraform Core                 │
-│  配置解析 / 依赖图 / State 管理 / 执行计划     │
+│  配置解析 / 依赖图 / State 管理 / 执行计划      │
 └───────────────┬─────────────────────────────┘
                 │
                 ▼
 ┌─────────────────────────────────────────────┐
-│              Provider 插件                  │
-│        腾讯云 / AWS / 阿里云 / K8s           │
+│              Provider 插件                   │
+│        腾讯云 / AWS / 阿里云 / K8s            │
 └───────────────┬─────────────────────────────┘
                 │
                 ▼
@@ -48,6 +50,10 @@ Plan         先算 diff，再决定 create/update/destroy/replace
 ### 基础命令
 
 ```bash
+# 获取云API密钥 -> 配置鉴权
+export TENCENTCLOUD_SECRET_ID="你的SecretId"
+export TENCENTCLOUD_SECRET_KEY="你的SecretKey"
+
 # 初始化工作目录
 terraform init                              # 下载 provider、初始化 backend、安装模块
 terraform init -upgrade                     # 升级 provider 和模块到版本约束允许的最新版本
@@ -68,9 +74,9 @@ terraform apply                             # 执行变更，会再次确认
 terraform apply tfplan                      # 执行之前保存的计划文件，不再重新计算计划
 terraform apply -auto-approve               # 跳过确认，直接执行（CI/CD 常用）
 
-# 销毁所有管理的基础设施（⚠️ 生产慎用）
+# 销毁所有管理的基础设施
 terraform destroy                           # 预览并销毁所有由 Terraform 管理的资源，会要求确认
-terraform destroy -auto-approve             # 跳过确认直接销毁（⚠️ 高风险，生产禁用）
+terraform destroy -auto-approve             # 跳过确认直接销毁（高风险）
 
 # 查看 output
 terraform output                            # 查看当前配置的所有输出
@@ -89,7 +95,7 @@ terraform import tencentcloud_instance.web ins-xxxxx  # 把已有资源导入 st
 terraform version                           # 查看 Terraform 版本及当前配置使用的 provider 版本
 ```
 
-### plan 输出
+### plan 的输出
 
 ```bash
 Terraform will perform the following actions:
@@ -116,28 +122,18 @@ Terraform will perform the following actions:
     }
 
 Plan: 1 to add, 0 to change, 1 to destroy.
-```
 
-```text
-符号                  含义                 危险度
-+                    创建                 低
--                    销毁                 高（会真删）
-~                    原地更新（不重建）     低
--/+                  销毁后重建            最高，可能丢数据
-<=                   读取 data source     无影响
-(known after apply)  值在 apply 后才知道   正常
-```
 
-```text
-看到 -/+ 必须停下来确认三件事
-    1. 为什么会重建？plan 里会标注 # forces replacement 的原因
-    2. 会不会丢数据？数据库、云盘、EIP 这类有状态资源重建 = 数据没了
-    3. 有没有保护？prevent_destroy 兜底
++   创建
+-   销毁
+~   原地更新
+-/+ 销毁后重建（危险度最高，可能丢数据）
+<=  读取 data source 
 ```
 
 ## tf文件配置
 
-### .tf语法：声明式 HCL
+### 基础格式
 
 ```json
 # 一个块的格式
@@ -163,19 +159,17 @@ lifecycle {}                       # 嵌套块，控制资源生命周期
 resource.资源类型.本地名称.属性
 ```
 
-### 块的配置示例
+### 块的配置
 
 ```json
-# ============================================================
 # 1. terraform 块 —— 配置 Terraform 自身（版本、Provider 来源、backend）
-# ============================================================
 terraform {                                              # 声明 terraform 块，全局唯一
   required_version = ">= 1.5.0"                          # 要求 Terraform 版本不低于 1.5.0
 
   required_providers {                                   # 声明本配置依赖的 Provider
     aws = {                                              # Provider 本地键名为 aws
       source  = "hashicorp/aws"                          # Provider 来源地址（Registry）
-      version = "~> 5.0"                                 # 版本约束：5.x 最新版
+      version = "~> 5.0"                                 # 版本约束：5.x 最新版（5.0-5.9）
     }
   }
 
@@ -188,9 +182,7 @@ terraform {                                              # 声明 terraform 块�
   }
 }
 
-# ============================================================
 # 2. provider 块 —— 配置云厂商连接与认证
-# ============================================================
 provider "aws" {                                         # 声明 AWS Provider
   region  = var.region                                   # 区域由变量传入
   profile = "default"                                    # 使用本地 AWS CLI 的 default profile
@@ -208,9 +200,7 @@ provider "aws" {                                         # 第二个同类型 Pr
   region = "us-east-1"                                   # 该别名指向 us-east-1
 }
 
-# ============================================================
 # 3. variable 块 —— 声明输入变量
-# ============================================================
 variable "region" {                                      # 声明变量 region
   type        = string                                   # 类型为字符串
   default     = "us-west-2"                              # 默认值
@@ -234,9 +224,7 @@ variable "instance_type" {                               # 声明变量 instance
   default = "t3.micro"                                   # 默认值
 }
 
-# ============================================================
 # 4. locals 块 —— 定义模块内部复用的局部值
-# ============================================================
 locals {                                                 # 声明 locals 块（可多个，会合并）
   common_tags = {                                        # 定义局部值 common_tags
     Project     = "myapp"                                # 标签：项目名
@@ -247,9 +235,7 @@ locals {                                                 # 声明 locals 块（�
   name_prefix = "${var.env}-myapp"                       # 定义局部值 name_prefix，字符串插值
 }
 
-# ============================================================
 # 5. data 块 —— 读取已有资源信息（只读，不创建）
-# ============================================================
 data "aws_ami" "ubuntu" {                                # 声明数据源 aws_ami，本地名 ubuntu
   most_recent = true                                     # 只取最新的一条结果
 
@@ -261,9 +247,7 @@ data "aws_ami" "ubuntu" {                                # 声明数据源 aws_a
   owners = ["099720109477"]                              # 限制镜像所有者（Canonical）
 }
 
-# ============================================================
 # 6. module 块 —— 引用可复用的子模块
-# ============================================================
 module "vpc" {                                           # 声明模块实例，本地名 vpc
   source  = "terraform-aws-modules/vpc/aws"              # 模块来源（必须是字面字符串）
   version = "5.0.0"                                      # 模块版本约束
@@ -282,9 +266,7 @@ module "vpc" {                                           # 声明模块实例，
   depends_on = [aws_iam_role_policy.example]             # 显式声明模块依赖
 }
 
-# ============================================================
 # 7. resource 块 —— 创建和管理基础设施资源
-# ============================================================
 resource "aws_instance" "web" {                          # 声明资源 aws_instance，本地名 web
   ami           = data.aws_ami.ubuntu.id                 # 参数：引用 data 块的属性
   instance_type = var.instance_type                      # 参数：引用变量
@@ -336,9 +318,7 @@ resource "aws_security_group" "web" {                    # 声明安全组资源
   }
 }
 
-# ============================================================
 # 8. output 块 —— 声明对外输出的值
-# ============================================================
 output "instance_id" {                                   # 声明输出 instance_id
   value       = aws_instance.web.id                      # 必需：输出值（引用资源属性）
   description = "EC2 实例 ID"                             # 输出说明
@@ -350,70 +330,9 @@ output "vpc_id" {                                        # 声明输出 vpc_id
 }
 ```
 
-### meta-arguments 汇总
-
-```text
-# 版本约束符号的含义
-= 1.2.3          精确
-!= 1.2.3         排除
-> >= < <=        比较
-~> 1.2           允许 1.x 升级（1.2 → 1.9）        ← 最常用
-~> 1.2.3         只允许补丁升级（1.2.3 → 1.2.9）
->= 1.2, < 2.0    区间组合
-```
-
-```hcl
-# versions.tf 模板
-terraform {
-  required_version = ">= 1.5.0"
-
-  required_providers {
-    tencentcloud = {
-      source  = "tencentcloudstack/tencentcloud"
-      version = "~> 1.81"
-    }
-  }
-
-  backend "cos" {
-    bucket = "tfstate-1300000000"
-    key    = "prod/network/terraform.tfstate"
-    region = "ap-guangzhou"
-  }
-}
-```
-
-```text
-写在 resource 块里的特殊参数
-    count          按索引创建；删中间一个会导致后面全部重建
-    for_each       按 key 创建（推荐）；与 count 互斥
-    depends_on     显式依赖，用于无法通过引用表达的场景
-    lifecycle      生命周期控制
-```
-
-```hcl
-resource "tencentcloud_instance" "web" {
-  # ... 正常参数 ...
-
-  depends_on = [tencentcloud_security_group.web]
-
-  lifecycle {
-    prevent_destroy = true       # 禁止销毁，保护生产数据库/存储桶
-    ignore_changes  = [tags]     # 忽略外部系统的改动
-  }
-}
-```
-
-```text
-初级 lifecycle 先掌握两个
-    prevent_destroy         生产库/存储桶必加，防手滑 terraform destroy
-    ignore_changes          字段被外部管理时用
-    create_before_destroy   知道概念即可，零停机是中级话题
-```
-
-
 ### 内置函数速查
 
-```hcl
+```json
 # ---- 1. lookup：从 map 取值，没有就给默认 ----
 locals {
   instance_type = lookup(var.env_sizes, var.env, "S5.MEDIUM4")
@@ -441,20 +360,16 @@ locals {
     }]
   })
 }
-```
 
-```text
-按用途速记
-    取值容错   lookup / try / coalesce
-    结构变换   merge / toset / flatten
-    字符串     format / join / split
-    编码       jsonencode
-    其余函数遇到再查，不用背
+取值容错   lookup / try / coalesce
+结构变换   merge / toset / flatten
+字符串    format / join / split
+编码      jsonencode
 ```
 
 ### 云厂商认证方式
 
-```hcl
+```json
 # ❌ 不要把 AK/SK 写进 provider 块
 provider "tencentcloud" {
   secret_id  = "AKIDxxxxx"
@@ -490,94 +405,94 @@ CI 里推荐用 OIDC 或临时凭证，不落长期 AK。
 ```json
 # versions.tf —— 锁版本，团队协作必须
 terraform {
-  required_version = ">= 1.5"
+  required_version = ">= 1.5"                 # 要求 Terraform 版本不低于 1.5
 
   required_providers {
-    tencentcloud = {
-      source  = "tencentcloudstack/tencentcloud"
-      version = "~> 1.81"
+    tencentcloud = {                          # 声明腾讯云 Provider
+      source  = "tencentcloudstack/tencentcloud"  # Provider 来源地址
+      version = "~> 1.81"                     # 版本约束：允许 1.81.x 补丁升级
     }
   }
 }
 
-# main.tf
+# main.tf —— 核心资源配置
 provider "tencentcloud" {
-  region = var.region
+  region = var.region                         # 区域由变量传入，AK/SK 从环境变量读
 }
 
+# 输入变量：区域
 variable "region" {
-  type    = string
-  default = "ap-guangzhou"
+  type    = string                            # 类型为字符串
+  default = "ap-guangzhou"                    # 默认值：广州
 }
 
+# 输入变量：环境名
 variable "env" {
-  type    = string
-  default = "dev"
+  type    = string                            # 类型为字符串
+  default = "dev"                             # 默认值：dev
 }
 
-# VPC
+# VPC —— 创建私有网络
 resource "tencentcloud_vpc" "main" {
-  name       = "${var.env}-vpc"
-  cidr_block = "10.0.0.0/16"
+  name       = "${var.env}-vpc"               # VPC 名称，带环境前缀
+  cidr_block = "10.0.0.0/16"                  # VPC 网段
 }
 
-# 两个可用区各一个子网
+# 子网 —— 两个可用区各一个
 resource "tencentcloud_subnet" "app" {
-  for_each          = toset(["ap-guangzhou-3", "ap-guangzhou-4"])
-  name              = "${var.env}-app-${each.key}"
-  vpc_id            = tencentcloud_vpc.main.id
-  cidr_block        = each.key == "ap-guangzhou-3" ? "10.0.1.0/24" : "10.0.2.0/24"
-  availability_zone = each.key
+  for_each          = toset(["ap-guangzhou-3", "ap-guangzhou-4"])  # 按可用区集合创建两个子网
+  name              = "${var.env}-app-${each.key}"                 # 子网名带可用区后缀
+  vpc_id            = tencentcloud_vpc.main.id                     # 引用 VPC ID（隐式依赖）
+  cidr_block        = each.key == "ap-guangzhou-3" ? "10.0.1.0/24" : "10.0.2.0/24"  # 按可用区分不同网段
+  availability_zone = each.key                                     # 子网所在可用区
 }
 
-# 安全组：只放 22 和 80
+# 安全组 —— 只放 22 和 80
 resource "tencentcloud_security_group" "web" {
-  name        = "${var.env}-web-sg"
-  description = "web tier"
+  name        = "${var.env}-web-sg"           # 安全组名称
+  description = "web tier"                    # 安全组描述
 }
 
+# 入站规则：允许内网 SSH
 resource "tencentcloud_security_group_rule" "ssh" {
-  security_group_id = tencentcloud_security_group.web.id
-  type              = "ingress"
-  protocol          = "tcp"
-  port_range        = "22"
-  cidr_ip           = "10.0.0.0/8"
+  security_group_id = tencentcloud_security_group.web.id  # 引用安全组 ID
+  type              = "ingress"                           # 入站
+  protocol          = "tcp"                               # TCP 协议
+  port_range        = "22"                                # 端口 22
+  cidr_ip           = "10.0.0.0/8"                        # 仅允许内网网段
 }
 
+# 入站规则：允许公网 HTTP
 resource "tencentcloud_security_group_rule" "http" {
-  security_group_id = tencentcloud_security_group.web.id
-  type              = "ingress"
-  protocol          = "tcp"
-  port_range        = "80"
-  cidr_ip           = "0.0.0.0/0"
+  security_group_id = tencentcloud_security_group.web.id  # 引用安全组 ID
+  type              = "ingress"                           # 入站
+  protocol          = "tcp"                               # TCP 协议
+  port_range        = "80"                                # 端口 80
+  cidr_ip           = "0.0.0.0/0"                         # 允许所有来源
 }
 
-# 实例：引用上面的子网和安全组（隐式依赖）
+# 实例 —— 引用上面的子网和安全组（隐式依赖）
 resource "tencentcloud_instance" "web" {
-  for_each           = tencentcloud_subnet.app
-  instance_name      = "${var.env}-web-${each.key}"
-  availability_zone  = each.key
-  image_id           = "img-xxxxx"
-  instance_type      = "S5.MEDIUM4"
-  subnet_id          = each.value.id
-  security_groups    = [tencentcloud_security_group.web.id]
-  allocate_public_ip = false
+  for_each           = tencentcloud_subnet.app              # 按子网 map 创建实例，每个可用区一台
+  instance_name      = "${var.env}-web-${each.key}"         # 实例名带可用区后缀
+  availability_zone  = each.key                             # 实例所在可用区（与子网 key 一致）
+  image_id           = "img-xxxxx"                          # 镜像 ID，实际使用需替换为真实镜像
+  instance_type      = "S5.MEDIUM4"                         # 实例规格
+  subnet_id          = each.value.id                        # 引用对应子网的 ID（隐式依赖）
+  security_groups    = [tencentcloud_security_group.web.id] # 绑定安全组（隐式依赖）
+  allocate_public_ip = false                                # 不分配公网 IP，走内网
 }
 
+# 输出 —— 对外暴露每台实例的私网 IP
 output "private_ips" {
-  value = { for k, v in tencentcloud_instance.web : k => v.private_ip }
+  value = { for k, v in tencentcloud_instance.web : k => v.private_ip }  # 按可用区 key 输出私网 IP
 }
 ```
 
 ### 场景 2：多环境隔离
 
 ```text
-# 方案 A：workspace（知道即可）
-terraform workspace new prod
-terraform workspace select prod
-terraform apply -var-file=env/prod.tfvars
-
-# 方案 B：目录隔离（推荐，环境间完全独立）
+# 目录隔离（环境间完全独立）
 environments/
 ├── dev/
 │   ├── main.tf        → module 调用
@@ -596,21 +511,15 @@ module "app" {
 }
 ```
 
-```text
-workspace vs 目录
-    workspace   简单，但 state 容易误删、难以差异化配置
-    目录         干净，环境完全隔离，CI 好做权限控制 —— 生产推荐
-```
-
 ### 场景 3：远程 state + 锁
 
 ```json
 # backend.tf
 terraform {
   backend "cos" {
-    bucket = "tfstate-1300000000"
-    key    = "prod/terraform.tfstate"
-    region = "ap-guangzhou"
+    bucket = "tfstate-1300000000"           # state 存放的 COS 桶
+    key    = "prod/terraform.tfstate"       # state 文件在桶内的路径
+    region = "ap-guangzhou"                 # COS 桶所在区域
   }
 }
 ```
@@ -630,40 +539,14 @@ terraform {
 terraform init -migrate-state
 ```
 
-### 场景 4：模块化
-
-```text
-modules/
-└── app/
-    ├── main.tf       资源定义
-    ├── variables.tf  入参（必须有 description 和 type）
-    ├── outputs.tf    出参
-    └── README.md
-```
+### 场景 4：调用模块
 
 ```json
-# modules/app/variables.tf
-variable "env" {
-  type        = string
-  description = "环境名：dev/test/prod"
-}
-
-variable "instance_count" {
-  type        = number
-  default     = 2
-  description = "实例数量"
-}
-
-# modules/app/outputs.tf
-output "instance_ids" {
-  value = tencentcloud_instance.web[*].id
-}
-
-# 调用
 module "app_prod" {
-  source         = "../../modules/app"
-  env            = "prod"
-  instance_count = 4
+  source         = "../../modules/app"      # 本地模块路径
+  env            = "prod"                   # 环境名
+  region         = "ap-guangzhou"           # 区域
+  instance_count = 4                        # 实例数量
 }
 ```
 
@@ -674,21 +557,7 @@ source 初级掌握两种
 生产建议用 git tag 锁版本，不要用分支。
 ```
 
-### 场景 5：import 现有资源
-
-```bash
-# 手工创建的资源纳入 TF 管理
-terraform import tencentcloud_instance.web ins-xxxxx
-```
-
-```text
-⚠️ import 只写 state，不生成配置
-    正确顺序：先照着现有资源手写 resource 块 → import → terraform plan
-    如果 plan 显示有 diff，说明配置写得和实际不一致，继续改到无 diff 为止
-    不能「先 import 再让 TF 生成配置」
-```
-
-### 场景 6：CI 里跑（plan 审批后 apply）
+### 场景 5：CI 里跑（plan 审批后 apply）
 
 ```bash
 # CI 里标准流程
@@ -705,109 +574,4 @@ terraform apply tfplan
 # · 敏感变量从 CI secret 注入，不要写进 tfvars 提交
 ```
 
-### 安全红线
 
-```text
-1. state 必须远程存储并加锁
-2. AK/SK 不进代码、不进 tfvars、不进仓库
-3. 生产资源加 prevent_destroy
-4. 看到 -/+ 必须停下来确认
-5. 不要随便 state rm/mv/push/force-unlock
-6. 不要用控制台手改生产资源
-7. .terraform.lock.hcl 必须提交
-8. 删 resource 块前先看 plan
-9. count 改顺序可能导致全量重建，优先 for_each
-10. import 不能生成配置，必须先手写 resource 再 import
-```
-
-### 问答
-
-```text
-Q1  声明式和命令式的区别？
-    A  命令式：告诉系统「怎么做」，一步步执行（脚本）。
-       声明式：只描述「最终要什么」，工具自己算怎么做（Terraform、K8s）。
-       声明式的价值：幂等、可重复、能算 diff（plan）。
-
-Q2  state 是什么？为什么必须有？
-    A  state 是 Terraform 记录的「配置 ↔ 真实资源」的映射表（JSON），
-       里面有资源 ID、属性、依赖关系、output。
-       没有 state 就无法知道「某个资源是我创建的」，也就无法算 diff 和销毁。
-
-Q3  为什么生产环境不能把 state 放本地？
-    A  ① 多人协作会冲突
-       ② CI 机器换了 state 就丢
-       ③ 没有锁，并发 apply 会互相覆盖
-       ④ 无法审计和备份
-
-Q4  state 锁的作用？
-    A  防止两个 apply 同时写 state。后端支持锁（如 COS、S3+DynamoDB）。
-       获取不到锁会报错或等待；中途崩溃留下的锁用 force-unlock 解。
-       初级不要随便 force-unlock，先确认没有 apply 在跑。
-
-Q5  plan 到底做了什么？
-    A  三步：refresh（读真实资源状态，更新 state）→ diff（比对配置与 state）
-       → 生成执行计划（哪些 create / update / destroy / replace）。
-       plan 不修改真实资源，但 refresh 会读云 API。
-
-Q6  配置漂移（drift）是什么？怎么处理？
-    A  有人在控制台手改了资源，与代码不一致。
-       发现：plan 时出现意外的 update。
-       处理：要么把改动写回代码，要么 apply 覆盖回去；
-       根治：禁止控制台改生产资源。
-
-Q7  依赖关系怎么表达？
-    A  隐式依赖：A 的配置里引用了 B 的属性，TF 自动建依赖图。
-       显式依赖：depends_on，只在无法通过引用表达时用（如权限、策略）。
-       执行顺序由依赖图决定，可以并行的地方会并行。
-
-Q8  count 和 for_each 的区别？推荐哪个？
-    A  count 按数组下标创建（0,1,2），删中间一个会导致后面全部重建。
-       for_each 按 map/set 的 key 创建，增删只影响对应那个。
-       推荐 for_each，除非是「数量固定的同构资源」。
-
-Q9  variable、locals、output 的区别？
-    A  variable：外部入参，可被 tfvars/环境变量/命令行覆盖。
-       locals：内部计算的中间值，不能从外部改。
-       output：对外暴露的值，可被其他 module 或 print 使用。
-
-Q10 变量优先级？
-    A  从低到高：default → TF_VAR_ 环境变量 → terraform.tfvars
-       → terraform.tfvars.json → *.auto.tfvars → -var-file / -var 命令行。
-       命令行 -var / -var-file 通常最高。
-
-Q11 module 的 source 有哪几种？
-    A  初级掌握两种：本地路径、Terraform Registry。
-       生产建议用 git tag 锁版本，不要用分支。
-
-Q12 workspace 和目录隔离怎么选？
-    A  workspace：一份配置多套 state，简单但环境差异难处理，state 容易误删。
-       目录：每个环境独立配置 + 独立 backend，隔离彻底，权限好控。
-       生产推荐目录隔离。
-
-Q13 怎么锁 provider 版本？
-    A  required_providers 里写 version = "~> 1.81"，
-       配合 .terraform.lock.hcl 提交进仓库，保证所有人用同一个版本。
-
-Q14 import 的局限？
-    A  只把资源写进 state，不生成配置。
-       正确顺序：先手写 resource 块 → terraform import → plan 到无 diff。
-       不能「先 import 再让 TF 生成配置」。
-
-Q15 敏感值怎么处理？
-    A  variable 加 sensitive = true（输出时打码）；state 里仍是明文，
-       所以 state 存储必须加密 + 限制访问；
-       不要把 secret 写进 tfvars 提交仓库，用环境变量或 CI secret。
-
-Q16 Terraform 和 Ansible 分工？
-    A  Terraform 管「资源的存在」（VPC、VM、DB、LB）——声明式、有 state。
-       Ansible 管「资源内部的配置」（装软件、改配置、起服务）——过程式、无 state。
-       典型流程：TF 创建机器 → output 出 IP → 生成 inventory → Ansible 配置。
-
-Q17 常见事故有哪些？
-    A  ① 本地 state 覆盖了远程 state
-       ② 两个人同时 apply，没锁 → state 损坏
-       ③ 误删 resource 块，apply 把生产资源销毁
-       ④ count 改顺序导致全量重建
-       ⑤ 控制台手改资源，下次 apply 被覆盖回去
-       ⑥ provider 大版本升级，资源 schema 变了
-```
